@@ -48,6 +48,7 @@ from .file_loader.nanoscope import extract_text, extract_num
 from .file_loader.jpk import extract_int, has_force_curves, \
     extract_jpk_date
 from .file_loader.jpk_smart import check_smart_mapping
+from .file_loader.nanosurf import check_nanosurf, nanosurf_date
 from ..widgets.progressbar import Progressbar
 
 
@@ -212,6 +213,9 @@ def check_single_file(path):
             # incomplete file
             result["error"], nbrcurves = check_smart_mapping(path)
 
+        if file_type == "Nanosurf (Force Map)":
+            result["error"], nbrcurves = check_nanosurf(path)
+
         if file_type == "pyAF":
             # The first line gives the format of the project. A file of the
             # current format that can not be read could be corrupted (happens
@@ -272,6 +276,8 @@ def file_date(path, file_type):
                         start = start.decode()
                     date = parse(str(start), ignoretz=True)
                     return str(date).split(".")[0]
+        elif file_type == "Nanosurf (Force Map)":
+            return nanosurf_date(path)
         elif file_type.startswith("Nanoscope"):
             with open(path, mode="r", encoding="latin_1") as nanofile:
                 for line in nanofile:
@@ -350,6 +356,8 @@ def get_file_type(path):
         file_type = "JPK (QI)"
     elif extension == "h5-jpk":
         file_type = "JPK (Smart Mapping)"
+    elif extension == "nhf":
+        file_type = "Nanosurf (Force Map)"
     elif extension == "pfc":
         file_type = "Nanoscope (Peak Force)"
     else:

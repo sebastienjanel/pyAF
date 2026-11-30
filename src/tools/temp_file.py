@@ -294,7 +294,7 @@ class TempFile:
         dt = shared.exp.list[int(unique_id)]
         st = "/data/_" + str(unique_id)
 
-        if dt.file_type in consts.JPK_FILE_TYPES:
+        if dt.file_type in consts.TIMED_FILE_TYPES:
             n = 3
 
         else:

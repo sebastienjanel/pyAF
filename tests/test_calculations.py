@@ -67,6 +67,7 @@ from src.tools import search_joc  # noqa: E402
 from src.tools import tilt_tools  # noqa: E402
 from src.tools.results_sorting import summary  # noqa: E402
 from src.tools import plant_tools  # noqa: E402
+from src.load_and_save.file_loader import nanosurf  # noqa: E402
 
 NX, NY = 40, 30
 
@@ -580,6 +581,59 @@ class PlantCells(unittest.TestCase):
         self.assertAlmostEqual(centre["f"], 1.0, delta=0.01)
         for name in ("L_major", "L_minor"):
             self.assertAlmostEqual(geometry[name], roi_radius, delta=0.75)
+
+
+class NanosurfFiles(unittest.TestCase):
+    """Nanosurf force maps (.nhf): conversion of the raw values and check
+    of a small file written like the ones of Nanosurf Studio."""
+
+    def write_map(self, path):
+        import json
+        import h5py
+        sizes = numpy.array([3, 2, 2, 3], numpy.uint64)
+        with h5py.File(path, "w") as h5file:
+            grid = h5file.create_group("group_0000")
+            grid.attrs["group_type"] = "spectroscopy"
+            grid.attrs["rect_axis_size"] = numpy.array([2, 2], numpy.uint64)
+            grid.attrs["rect_axis_range"] = numpy.array([1e-6, 1e-6])
+            grid.attrs["created"] = "2026-01-15T14:34:32.461Z"
+            for index, (name, segment_id) in enumerate(
+                    (("Advance", "ramp_with_setpoint_advance"),
+                     ("Retract", "ramp_with_fixed_length_retract"))):
+                group = grid.create_group("subgroup_%04d" % index)
+                group.attrs["segment_index"] = numpy.uint64(index)
+                group.attrs["segment_id"] = segment_id
+                group.attrs["segment_configuration"] = json.dumps(
+                    {"id": segment_id, "property": {}})
+                for number, signal in enumerate(("in_deflection",
+                                                 "in_position_z")):
+                    data = group.create_dataset(
+                        "dataset_%04d" % (2 * number),
+                        data=numpy.zeros(int(sizes.sum()), numpy.int32))
+                    data.attrs["signal_id"] = signal
+                    data.attrs["dataset_block_size_source"] = "block"
+                    block = group.create_dataset(
+                        "dataset_%04d" % (2 * number + 1), data=sizes)
+                    block.attrs["dataset_block_size_id"] = "block"
+
+    def test_calibration(self):
+        # int32 range to the calibration range of the signal
+        dataset = mock.Mock()
+        dataset.attrs = {"signal_minmax": numpy.array([-2.0 ** 31,
+                                                       2.0 ** 31]),
+                         "signal_calibration_min": -5.0,
+                         "signal_calibration_max": 5.0}
+        values = nanosurf.calibrate(dataset, [-2 ** 31, 0, 2 ** 30])
+        numpy.testing.assert_allclose(values, [-5.0, 0.0, 2.5])
+
+    def test_check_file(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "map.nhf")
+            self.write_map(path)
+            self.assertEqual(nanosurf.check_nanosurf(path), ("", 4))
+            self.assertEqual(nanosurf.nanosurf_date(path),
+                             "2026-01-15 14:34:32")
 
 
 class FileOrder(unittest.TestCase):

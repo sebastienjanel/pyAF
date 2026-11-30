@@ -93,3 +93,6 @@ OLD_PROJECT_ERROR = "Saved with a previous version of pyAF: not supported"
 # JPK files (with the time of the points and the region of the map)
 JPK_FILE_TYPES = ("JPK (Single File)", "JPK (Force Map)", "JPK (QI)",
                   "JPK (Smart Mapping)")
+# Files read with the JPK loader (time of the points, probe of the
+# calibration): the JPK files and the Nanosurf force maps
+TIMED_FILE_TYPES = JPK_FILE_TYPES + ("Nanosurf (Force Map)",)

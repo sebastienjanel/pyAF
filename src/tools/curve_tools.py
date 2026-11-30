@@ -108,7 +108,7 @@ def get_curve(data, pos, approach=None, retraction=None, pause=None, modulation=
 
     else:
 
-        get_time_segments_flag = data.file_type in consts.JPK_FILE_TYPES
+        get_time_segments_flag = data.file_type in consts.TIMED_FILE_TYPES
 
         # print(time_segments)
 

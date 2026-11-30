@@ -45,6 +45,7 @@ from ..load_and_save.file_loader.pyaf import LoaderPYAF
 from ..load_and_save.file_loader.nanoscope import LoaderNanoscope
 from ..load_and_save.file_loader.jpk import LoaderJPK
 from ..load_and_save.file_loader.jpk_smart import LoaderJPKSmart
+from ..load_and_save.file_loader.nanosurf import LoaderNanosurf
 from ..tools import events_refresher
 from .. import widgets_list
 from .. import shared
@@ -278,6 +279,11 @@ class Load:
 
         elif file_type == "JPK (Smart Mapping)":
             loader = LoaderJPKSmart(file_info, offset)
+            if loader.misplaced:
+                self.files_misplaced.append([filename, loader.misplaced])
+
+        elif file_type == "Nanosurf (Force Map)":
+            loader = LoaderNanosurf(file_info, offset)
             if loader.misplaced:
                 self.files_misplaced.append([filename, loader.misplaced])
 

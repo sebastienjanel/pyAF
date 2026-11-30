@@ -1,6 +1,6 @@
 # pyAF : An AFM Force Curve Analysis Software Dedicated to Biologists
 
-pyAF is a Python software to analyze force curves & force maps acquired by atomic force microscopes (up to now Bruker and JPK, including JPK QI and Smart Mapping files).
+pyAF is a Python software to analyze force curves & force maps acquired by atomic force microscopes (up to now Bruker, JPK, including JPK QI and Smart Mapping files, and Nanosurf force maps in beta).
 Developed at CMPI lab (https://cmpi.cnrs.fr).
 
 It computes:

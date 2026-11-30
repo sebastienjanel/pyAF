@@ -553,6 +553,8 @@ def auto_short_name(name):
     short = re.sub(
         r"(\.\d+)?\.(jpk-force-map|jpk-qi-data|h5-jpk|jpk-force)$", "",
         short)
+    # Nanosurf force maps
+    short = re.sub(r"\.nhf$", "", short)
     return short or name
 
 
