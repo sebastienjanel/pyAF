@@ -61,7 +61,12 @@ class Experiment:
 
     def __init__(self):
         # List of things wich are note saved in the pickle dump
-        self.dontsave = ["list", "temp_file", "logger"]
+        self.dontsave = ["dontsave", "list", "temp_file", "logger",
+                         "legacy_project"]
+
+        # Project of format 5 loaded (pickle): saved in the current format
+        # (see load_and_save.save)
+        self.legacy_project = False
 
         # The logger logs the user's action in a log file. See the
         # logger setup in the src/tools/misc_tools.py module.

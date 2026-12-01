@@ -87,8 +87,12 @@ LOAD_FILE = None
 
 # Format of the saved projects (first line of a .pyaf file): the projects of
 # the previous formats can not be opened
-PROJECT_FORMAT = "5"
+# Format of the projects: 6, HDF5 file with the settings as JSON (see
+# tools.project_codec); 5, settings pickled before the HDF5 file (read only)
+PROJECT_FORMAT = "6"
+LEGACY_PROJECT_FORMAT = "5"
 OLD_PROJECT_ERROR = "Saved with a previous version of pyAF: not supported"
+NEWER_PROJECT_ERROR = "Saved with a newer version of pyAF: update pyAF"
 
 # JPK files (with the time of the points and the region of the map)
 JPK_FILE_TYPES = ("JPK (Single File)", "JPK (Force Map)", "JPK (QI)",

@@ -801,8 +801,11 @@ class DataWidget(PYAFWidget):
             for i in range(len(shared.exp.results_list) - 1, -1, -1):
                 if shared.exp.results_list[i].data_id == index:
                     del shared.exp.results_list[i]
-                    del shared.single_data[i]
-                    del shared.single_values[i]
+                    # Values of the plots (computed when the plots tab was
+                    # opened)
+                    for values in (shared.single_data, shared.single_values):
+                        if values is not None and i < len(values):
+                            del values[i]
                     widgets_list.widget_results_single.tableWidget.removeRow(i)
 
             widgets_list.widget_progressbar.update()

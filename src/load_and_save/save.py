@@ -32,14 +32,13 @@
 
 """Module containing the class to save the data to .pyaf files."""
 
+import logging
 import os
-try:
-    import pickle as pickle
-except ImportError:
-    import pickle
+import tables
 from ..tools import misc_tools
 from ..tools import math_tools
 from ..tools import temp_file
+from ..tools import project_codec
 from ..tools import apply_to_all
 from qtpy import QtCore, QtWidgets
 import shutil
@@ -52,22 +51,13 @@ from .. import shared
 class Save:
     """This class lets you save the data to a single .pyaf file.
 
-    The hdf5 temporary file is simply copied to a new destination, and
-    the preferences coming from the experiment are pickled and written
-    as a header of the .pyaf file.
+    A .pyaf file (format consts.PROJECT_FORMAT) is a copy of the HDF5 file
+    of the data (temporary file of pyAF), with the settings of the
+    experiment and of the files written in it as JSON (see project_codec).
 
     The file is copied piecewise (100000 bytes at once) to be able to
-    have a progressbar during the save.
-
-    A .pyaf file starts with at least these lines ::
-        Format=[consts.PROJECT_FORMAT]
-        Version=xxx
-        Nbr_of_files=[int]
-        Global_Prefs_Offset=[int bytes]
-        Single_Prefs_Offset=[int bytes]
-
-    This lets the Loader() class know the number of files to load, and
-    were to look for the hdf5 file (After the last Single_Prefs_Offset).
+    have a progressbar during the save, to a .part file renamed at the end
+    (an existing project is kept if the save fails).
     """
 
     def __init__(self, parent, filename=None):
@@ -178,44 +168,27 @@ class Save:
             # Get filepath of hd5f file
             filepath = shared.exp.temp_file.filepath
 
-            # Make a temporay folder to store the header file
+            # Make a temporay folder (for the data without the removed
+            # files)
             tmp_dir_path = shared.exp.temp_file.dirpath\
                 + shared.exp.temp_file.date
             os.mkdir(tmp_dir_path)
-            headerfile = open(tmp_dir_path + "/header.txt", "wb")
 
-            # Save format and version number
-            headerfile.write(str.encode(
-                "Format=" + consts.PROJECT_FORMAT + "\n"))
-            headerfile.write(str.encode("Version=" + consts.VERSION + "\n"))
-
-            # Save the header
-            headerfile.write(str.encode(
-                "Nbr_of_files=" + str(len(prefs_single)) + "\n"))
-
-            # Save global prefs
-            # (closed before reading its size)
-            with open(tmp_dir_path + "/global_prefs.txt", "wb") as prefs:
-                pickle.dump(global_prefs_to_save, prefs,
-                            pickle.HIGHEST_PROTOCOL)
-
-            # Write offset for global prefs
-            size = os.path.getsize(tmp_dir_path + "/global_prefs.txt")
-            headerfile.write(str.encode("Global_Prefs_Offset=" +
-                str(size) + "\n"))
-
-            # Save single prefs
-            for i in range(len(prefs_single)):
-                pref_path = tmp_dir_path + "/single_prefs_" + str(i) + ".txt"
-                with open(pref_path, "wb") as prefs:
-                    pickle.dump(prefs_single[i], prefs,
-                                pickle.HIGHEST_PROTOCOL)
-
-                # Write offset for single prefs
-                size = os.path.getsize(pref_path)
-                headerfile.write(str.encode("Single_Prefs_Offset=" +
-                    str(size) + "\n"))
-            headerfile.close()
+            # Settings as JSON: checked before writing anything (a setting
+            # which can not be saved is reported, the save is stopped)
+            try:
+                project_codec.Encoder().encode(global_prefs_to_save,
+                                               "experiment")
+                for i, prefs in enumerate(prefs_single):
+                    project_codec.Encoder().encode(prefs,
+                                                   "file " + str(i + 1))
+            except project_codec.UnsupportedValue as error:
+                shutil.rmtree(tmp_dir_path)
+                self.show_error(
+                    "This project can not be saved: a setting has a value "
+                    "that pyAF can not write (" + str(error) + ").\n\n"
+                    "Please report this problem.")
+                return None
 
             # Create a progressbar which is displayed during saving
             Progressbar()
@@ -240,7 +213,7 @@ class Save:
                     node = new.get_node("/data/")
                     st = "/data/_" + str(data_id)
                     old.copy_node(st, newparent=node,
-                                 overwrite=True, recursive=True)
+                                  overwrite=True, recursive=True)
 
                 newpath = newfile.filepath
 
@@ -257,53 +230,62 @@ class Save:
             # file from the temp folder. In case if files have been
             # removed, use the newly created file for the occasion,
             # which does not contain dead nodes
-            if not shared.files_removed:
-                hdf5file = open(filepath, "rb")
-                size = os.path.getsize(filepath)
-            else:
-                hdf5file = open(newpath, "rb")
-                size = os.path.getsize(newpath)
-                # Reset the value for the next time
-                shared.files_removed = False
+            source = newpath if shared.files_removed else filepath
+            # Written next to the project, then renamed: an existing
+            # project is kept if the save fails
+            partial = filename + ".part"
+            saved = False
+            try:
+                # Copy the data piecewise (progressbar)
+                size = os.path.getsize(source)
+                blocksize = 100000.0
+                prog = widgets_list.widget_progressbar
+                prog.set_range(0, int(size / blocksize) + 1)
+                with open(source, "rb") as hdf5file, \
+                        open(partial, "wb") as destination:
+                    for _ in range(int(size / blocksize) + 1):
+                        destination.write(hdf5file.read(int(blocksize)))
+                        widgets_list.widget_progressbar.update()
 
-            # Open destination file
-            destination = open(filename, "wb")
-            blocksize = 100000.0
+                # The settings, in the copy
+                with tables.open_file(partial, "a") as h5file:
+                    project_codec.write_project(
+                        h5file, consts.VERSION, global_prefs_to_save,
+                        prefs_single)
+                os.replace(partial, filename)
+                saved = True
+            finally:
+                if not saved and os.path.exists(partial):
+                    os.remove(partial)
 
-            # Set range of progressbar
-            prog = widgets_list.widget_progressbar
-            prog.set_range(0, int(size / blocksize) + 1)
+                # Close progressbar
+                widgets_list.widget_progressbar.close()
 
-            # Copy the header and the global prefs
-            paths = [tmp_dir_path + "/header.txt",
-                     tmp_dir_path + "/global_prefs.txt"]
-            # And the single prefs
-            paths += [tmp_dir_path + "/single_prefs_" + str(i) + ".txt"
-                      for i in range(len(prefs_single))]
-            for path in paths:
-                with open(path, "rb") as part:
-                    destination.write(part.read())
+                # Delete temporary directory
+                shutil.rmtree(tmp_dir_path)
 
-            # Copy the hdf5 file piecewise
-            for i in range(int(size / blocksize) + 1):
-                destination.write(hdf5file.read(int(blocksize)))
+                # Reopen temp_file and update values in exp
+                shared.exp.temp_file.open_file()
 
-                # Update progressbar
-                widgets_list.widget_progressbar.update()
+            # Reset the value for the next time
+            shared.files_removed = False
 
-            # Close files
-            destination.close()
-            hdf5file.close()
-
-            # Close progressbar
-            widgets_list.widget_progressbar.close()
-
-            # Delete temporary directory
-            shutil.rmtree(tmp_dir_path)
-
-            # Reopen temp_file and update values in exp
-            shared.exp.temp_file.open_file()
+            # A project of format 5 is now saved in the current format:
+            # the previous versions of pyAF can not read it
+            if shared.exp.legacy_project:
+                shared.exp.legacy_project = False
+                if not consts.UNIT_TESTING:
+                    QtWidgets.QMessageBox.information(
+                        parent, "Project format",
+                        "pyAF < 5.8 will not open this project.")
 
         # Reset focus to main window
         if parent.isVisible() and not parent.isActiveWindow():
             parent.activateWindow()
+
+    @staticmethod
+    def show_error(text):
+        """Error message of the save (logged in the tests)."""
+        logging.getLogger().error(text)
+        if not consts.UNIT_TESTING:
+            QtWidgets.QMessageBox.critical(None, "Error (Saving)", text)

@@ -34,12 +34,15 @@
 
 import os
 
+import tables
+
 from ... import consts
 import logging
 from ... import widgets_list
 from ... import shared
 from ...tools import misc_tools
 from ...tools import pickle_tools
+from ...tools import project_codec
 
 class LoaderPYAF:
     """Class used to load pyAF files."""
@@ -52,37 +55,25 @@ class LoaderPYAF:
         self.path = file_info["path"]
         self.load_more = load_more
 
-        # Get the number of files to load, and the bytesoffsets
+        # Settings of the experiment and of the files, and start of the
+        # HDF5 data in the file
+        if project_codec.is_hdf5(self.path):
+            nbr_files, general_prefs, single_prefs_list, f_version = \
+                read_project(self.path)
+            data_start = 0
+            legacy = False
+        else:
+            nbr_files, general_prefs, single_prefs_list, f_version, \
+                data_start = read_legacy_project(self.path)
+            legacy = True
+        logger.debug("pyAF file version %s, pyAF version %s", f_version,
+                     consts.VERSION)
+
         inputfile = open(self.path, "rb")
-        line = inputfile.readline().decode()
-
-        while line.find("Version=") != 0:
-            line = inputfile.readline().decode()
-        f_version = line.split("=")[1].splitlines()[0]
-        ver = consts.VERSION
-        logger.debug("pyAF file version %s, pyAF version %s", f_version, ver)
-        while line.find("Nbr_of_files=") != 0:
-            line = inputfile.readline().decode()
-        nbr_files = int(line.split("=")[1].splitlines()[0])
-        while line.find("Global_Prefs_Offset=") != 0:
-            line = inputfile.readline().decode()
-        globaloffset = int(line.split("=")[1].splitlines()[0])
-
-        # Get the offsets for each prefs
-        single_offsets = []
-        singleoffset_total = 0
-        for i in range(nbr_files):
-            line = inputfile.readline().decode()
-            offset = int(line.split("=")[1].splitlines()[0])
-            single_offsets.append(offset)
-            singleoffset_total += offset
-        offset_prefs = inputfile.tell()  # Get the current position
-
-        # Skip the prefs files to directly go to the hdf5 part
-        inputfile.seek(globaloffset + singleoffset_total, 1)
+        inputfile.seek(data_start)
 
         # Get size of the file to load it piecewise
-        size = os.path.getsize(self.path) - inputfile.tell()
+        size = os.path.getsize(self.path) - data_start
         blocksize = 100000.0
 
         tf = shared.exp.temp_file
@@ -91,6 +82,10 @@ class LoaderPYAF:
             more_offset = 0
             wl.widget_progressbar.set_range(0, int(size / blocksize))
             tf.load_old_file(inputfile, size, blocksize)
+            # The settings are in the objects of pyAF, not in the data
+            if project_codec.PROJECT_GROUP in tf.file:
+                tf.file.remove_node(project_codec.PROJECT_GROUP,
+                                    recursive=True)
             # Delete old temporary files from tmp folder
             shared.exp.temp_file.clean_temp_folder()
         else:
@@ -98,23 +93,23 @@ class LoaderPYAF:
             wl.widget_progressbar.set_range(0, int(size / blocksize))
             tf.load_more_old_file(inputfile, shared.exp,
                                   nbr_files, more_offset, size, blocksize)
+        inputfile.close()
 
         # Flush file to be sure everything is written on the disc
         shared.exp.temp_file.flush_file()
 
-        # Go back to the prefs part
-        inputfile.seek(offset_prefs)
-
-        # Load main prefs (experiment class)
-        general_prefs = inputfile.read(globaloffset)
-
-        general_prefs = pickle_tools.loads(general_prefs)
+        # Saved in the format 5: the next save is in the current format
+        if legacy:
+            shared.exp.legacy_project = True
 
         if not self.load_more:
             # Load general prefs (only for the first load)
             # In load more, the preferences from the first .pyAF file are kept.
             # The theme is a preference of the application, not of the file
-            do_not_copy = ["filenames_list", "results_list", "current_theme"]
+            # The lists of the attributes not saved (dontsave, saved in the
+            # projects of format 5) are the ones of the running code
+            do_not_copy = ["filenames_list", "results_list", "current_theme",
+                           "dontsave", "legacy_project"]
             for key in list(general_prefs.keys()):
                 # Do not copy some stuff, those are updated separatly because
                 # we don't want to overwrite those lists.
@@ -189,16 +184,49 @@ class LoaderPYAF:
                 wl.widget_compute.list_exp2.addItem(filename)
 
             # Load single prefs in the datasets
-            value = inputfile.read(single_offsets[i - more_offset])
-
-            single_prefs = pickle_tools.loads(value)
+            single_prefs = single_prefs_list[i - more_offset]
 
             for key in single_prefs:
+                if key == "dontsave":
+                    continue
                 misc_tools.setattr_special(shared.exp.list[i], key,
                                            single_prefs[key])
 
             # Update the id
             shared.exp.list[i].unique_id = i
 
-        # Close the inputfile
-        inputfile.close()
+
+def read_project(path):
+    """Settings of a project of the current format (see project_codec):
+    (number of files, settings of the experiment, [settings of each file],
+    version of pyAF)."""
+    with tables.open_file(path, "r") as h5file:
+        info = project_codec.project_info(h5file)
+        general_prefs, single_prefs = project_codec.read_project(h5file)
+    return info["nbr_files"], general_prefs, single_prefs, info["version"]
+
+
+def read_legacy_project(path):
+    """Settings of a project of format 5 (pickled settings before the HDF5
+    data, read with the restricted unpickler): (number of files, settings of
+    the experiment, [settings of each file], version of pyAF, start of the
+    HDF5 data in the file)."""
+    with open(path, "rb") as inputfile:
+        line = inputfile.readline().decode()
+        while line.find("Version=") != 0:
+            line = inputfile.readline().decode()
+        f_version = line.split("=")[1].splitlines()[0]
+        while line.find("Nbr_of_files=") != 0:
+            line = inputfile.readline().decode()
+        nbr_files = int(line.split("=")[1].splitlines()[0])
+        while line.find("Global_Prefs_Offset=") != 0:
+            line = inputfile.readline().decode()
+        globaloffset = int(line.split("=")[1].splitlines()[0])
+        single_offsets = [int(inputfile.readline().decode().split("=")[1]
+                              .splitlines()[0]) for _ in range(nbr_files)]
+        general_prefs = pickle_tools.loads_project(
+            inputfile.read(globaloffset))
+        single_prefs = [pickle_tools.loads_project(inputfile.read(offset))
+                        for offset in single_offsets]
+        data_start = inputfile.tell()
+    return nbr_files, general_prefs, single_prefs, f_version, data_start

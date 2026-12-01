@@ -32,14 +32,19 @@
 
 """Module used to save the 3D layers."""
 
-import pickle
 import shutil
 from qtpy import QtCore, QtWidgets
 
 from ... import shared
 from ... import widgets_list
 from ...tools import misc_tools
+from ...tools import project_codec
 from ...widgets.progressbar import Progressbar
+
+
+# File of the scene in the folder, and its format
+SCENE_FILE = "scene.json"
+SCENE_FORMAT = 1
 
 
 def save_layers(parent):
@@ -64,25 +69,14 @@ def save_layers(parent):
         # Save current path
         misc_tools.set_user_path(settings, str(folder))
 
-        # Save a global file
-        nbr_layers = len(shared.layer_list)
-        global_file = open(folder + "/global.txt", "w")
-        global_file.write("nbr_layers=" + str(nbr_layers))
-        global_file.close()
-
-        # Save global parameters
-        to_save = {}
-
+        # Scene: camera, color of the scales and the layers, in
+        # scene.json (see project_codec), the images copied next to it
         camera = widgets_list.widget_vtk.canvas.renderer.GetActiveCamera()
-        campos = camera.GetPosition()
-        to_save["camera_pos"] = campos
-        to_save["scales_color"] = widgets_list.widget_vtk.scales_color
+        scene = {"format": SCENE_FORMAT,
+                 "camera_pos": camera.GetPosition(),
+                 "scales_color": widgets_list.widget_vtk.scales_color,
+                 "layers": []}
 
-        global_params = open(folder + "/global_params.txt", "wb")
-        pickle.dump(to_save, global_params, pickle.HIGHEST_PROTOCOL)
-        global_params.close()
-
-        # Save a file for each layer
         for i in range(len(shared.layer_list)):
             layer = shared.layer_list[i]
 
@@ -160,10 +154,12 @@ def save_layers(parent):
                 to_save["roi_id"] = layer.roi_id
 
             # Save layer's parameters
-            path = folder + "/layer_" + str(i) + ".txt"
-            pickle.dump(to_save, open(path, "wb"), pickle.HIGHEST_PROTOCOL)
+            scene["layers"].append(to_save)
 
             widgets_list.widget_progressbar.update()
 
         # Close the progressbar
+        with open(folder + "/" + SCENE_FILE, "w", encoding="utf-8") as afile:
+            afile.write(project_codec.dumps(scene))
+
         widgets_list.widget_progressbar.close()

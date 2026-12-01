@@ -68,6 +68,8 @@ from src.tools import tilt_tools  # noqa: E402
 from src.tools.results_sorting import summary  # noqa: E402
 from src.tools import plant_tools  # noqa: E402
 from src.load_and_save.file_loader import nanosurf  # noqa: E402
+from src.tools import pickle_tools, project_codec  # noqa: E402
+from src import experiment  # noqa: E402
 
 NX, NY = 40, 30
 
@@ -634,6 +636,118 @@ class NanosurfFiles(unittest.TestCase):
             self.assertEqual(nanosurf.check_nanosurf(path), ("", 4))
             self.assertEqual(nanosurf.nanosurf_date(path),
                              "2026-01-15 14:34:32")
+
+
+def same_value(a, b):
+    """True if two settings are identical (types included, nan equal)."""
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, numpy.ndarray):
+        return a.dtype == b.dtype and a.shape == b.shape and \
+            numpy.array_equal(a, b, equal_nan=a.dtype.kind in "fc")
+    if isinstance(a, (float, numpy.floating)):
+        return (math.isnan(a) and math.isnan(b)) or a == b
+    if isinstance(a, dict):
+        return a.keys() == b.keys() and all(same_value(a[k], b[k])
+                                            for k in a)
+    if isinstance(a, (list, tuple)):
+        return len(a) == len(b) and all(same_value(x, y)
+                                        for x, y in zip(a, b))
+    if hasattr(a, "__dict__") and type(a).__module__.endswith("experiment"):
+        return same_value(a.__dict__, b.__dict__)
+    return a == b
+
+
+class ProjectFormat(unittest.TestCase):
+    """Projects: settings as JSON and arrays in HDF5 (project_codec), and
+    the restricted reading of the projects of format 5 (pickle_tools)."""
+
+    def settings(self):
+        roi = experiment.ROI(3)
+        roi.values = [[1, 2], [3, 4]]
+        roi.glass_coeffs = numpy.array([0.1, -0.2, 3.0])
+        group = experiment.ResultGroup(2)
+        group.color = (0.1, 0.2, 0.3)
+        return {
+            "none": None, "flag": True, "count": 3, "name": "é µm",
+            "real": 1.5, "nan": float("nan"), "inf": float("-inf"),
+            "f32": numpy.float32(2.5), "f64nan": numpy.float64("nan"),
+            "i64": numpy.int64(7), "b": numpy.bool_(True),
+            "list": [1, [2.0, None], "x"], "tuple": ((1, 5, 2, 8),),
+            "set": {2, 1}, "int_keys": {1: "a", (2, 3): [4]},
+            "map": numpy.arange(12, dtype=numpy.float32).reshape(3, 4),
+            "mask": numpy.zeros((2, 2), bool),
+            "empty": numpy.zeros((0,)), "scalar_array": numpy.array(4.0),
+            "names": numpy.array(["a", "bc"]),
+            "objects": [roi, group, experiment.ConditionGroup(1),
+                        experiment.SampleGroup(0), experiment.Result(0, 1)],
+        }
+
+    def test_round_trip(self):
+        import tempfile
+        import tables
+        settings = self.settings()
+        files = [{"probe": "LS03 (air)", "frame": {"tip": [1e-6, None]}},
+                 {}]
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "project.pyaf")
+            with tables.open_file(path, "w") as h5file:
+                h5file.create_group("/", "data")
+                project_codec.write_project(h5file, "test", settings, files)
+            self.assertTrue(project_codec.is_hdf5(path))
+            with tables.open_file(path, "r") as h5file:
+                info = project_codec.project_info(h5file)
+                read, read_files = project_codec.read_project(h5file)
+        self.assertEqual(info, {"format": project_codec.PROJECT_FORMAT,
+                                "version": "test", "nbr_files": 2})
+        for key in settings:
+            self.assertTrue(same_value(settings[key], read[key]), key)
+        self.assertTrue(same_value(files, read_files))
+
+    def test_scene_json(self):
+        # 3D scenes: one JSON text, arrays included, readable objects
+        import json
+        scene = {"format": 1, "camera_pos": (10.0, -5.0, 300.0),
+                 "layers": [{"pos_z": numpy.float64("nan"),
+                             "values": numpy.array([0.5, numpy.nan]),
+                             "lut_min_color": (0, 0, 255)}]}
+        text = project_codec.dumps(scene)
+        self.assertIn("layers", json.loads(text))
+        self.assertTrue(same_value(scene, project_codec.loads(text)))
+
+    def test_standard_json(self):
+        # No NaN in the text: standard JSON
+        text = project_codec.to_json(project_codec.Encoder().encode(
+            {"a": float("nan"), "b": numpy.float32("inf")}))
+        self.assertNotIn(b"NaN", text)
+        self.assertNotIn(b"Infinity", text)
+
+    def test_unsupported_value(self):
+        # Reported with its name, nothing silently dropped
+        with self.assertRaises(project_codec.UnsupportedValue) as context:
+            project_codec.Encoder().encode({"widget": object()}, "file 1")
+        self.assertIn("file 1['widget']", str(context.exception))
+
+    def test_unknown_class(self):
+        decoder = project_codec.Decoder(lambda index: None)
+        with self.assertRaises(ValueError):
+            decoder.decode({"__object__": "Popen", "state": {"__dict__": []}})
+
+    def test_restricted_pickle(self):
+        import pickle
+        # pyAF classes and numpy values of the projects are read
+        value = {"group": experiment.ResultGroup(1),
+                 "array": numpy.arange(3.0), "scalar": numpy.float32(1.0),
+                 "set": {1, 2}}
+        read = pickle_tools.loads_project(pickle.dumps(value))
+        self.assertTrue(same_value(value, read))
+
+        # Anything else is refused (here a call of os.system)
+        class Attack:
+            def __reduce__(self):
+                return (os.system, ("echo hacked",))
+        with self.assertRaises(pickle.UnpicklingError):
+            pickle_tools.loads_project(pickle.dumps(Attack()))
 
 
 class FileOrder(unittest.TestCase):

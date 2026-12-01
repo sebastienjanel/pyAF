@@ -32,12 +32,15 @@
 
 """Import saved layers in VTK."""
 
+import os
+
 from qtpy import QtCore, QtWidgets
 
 from ... import shared
 from ... import widgets_list
 from ...tools import misc_tools
-from ...tools import pickle_tools
+from ...tools import project_codec
+from .save import SCENE_FILE, SCENE_FORMAT
 from ...widgets_vtk.utils.create_layer import create_layer
 
 
@@ -57,15 +60,29 @@ def load_layers(parent, path=None):
         # Save current path
         misc_tools.set_user_path(settings, str(path))
 
-        # Get number of layers to load
-        global_file = open(str(path) + "/global.txt", "r")
-        nbr_layers = int(global_file.read().split("=")[1])
-        global_file.close()
-
-        # Gloabl parameters
-        global_params_file = open(path + "/global_params.txt", "rb")
-        global_params = pickle_tools.loads(global_params_file.read())
-        global_params_file.close()
+        # Scene (see save.save_layers); the scenes of the versions of pyAF
+        # before 5.8 (pickled files) are not read
+        scene_path = os.path.join(str(path), SCENE_FILE)
+        if not os.path.exists(scene_path):
+            text = "No 3D scene in this folder"
+            if os.path.exists(os.path.join(str(path), "global.txt")):
+                text = "3D scene saved with pyAF < 5.8: not supported"
+            QtWidgets.QMessageBox.warning(parent, "Load layers", text)
+            return
+        try:
+            with open(scene_path, encoding="utf-8") as afile:
+                scene = project_codec.loads(afile.read())
+            if scene.get("format") != SCENE_FORMAT:
+                raise ValueError("format " + str(scene.get("format")))
+        except (OSError, ValueError, KeyError, TypeError,
+                AttributeError) as error:
+            QtWidgets.QMessageBox.warning(
+                parent, "Load layers",
+                "The 3D scene can not be read (" + str(error) + ")")
+            return
+        layers = scene["layers"]
+        nbr_layers = len(layers)
+        global_params = scene
         camera = widgets_list.widget_vtk.canvas.renderer.GetActiveCamera()
         camera.SetPosition(global_params["camera_pos"])
         widgets_list.widget_vtk.canvas.renderer.ResetCameraClippingRange()
@@ -83,8 +100,7 @@ def load_layers(parent, path=None):
 
         # Read each layer file
         for i in range(nbr_layers):
-            with open(str(path) + "/layer_" + str(i) + ".txt", "rb") as fi:
-                layer_prefs = pickle_tools.loads(fi.read())
+            layer_prefs = layers[i]
 
             layer_type = layer_prefs["type"]
             nbr_before = len(shared.layer_list)

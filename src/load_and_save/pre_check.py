@@ -43,6 +43,7 @@ from dateutil.parser import parse
 
 from .. import consts
 from ..tools import pickle_tools
+from ..tools import project_codec
 from .. import widgets_list
 from .file_loader.nanoscope import extract_text, extract_num
 from .file_loader.jpk import extract_int, has_force_curves, \
@@ -217,21 +218,11 @@ def check_single_file(path):
             result["error"], nbrcurves = check_nanosurf(path)
 
         if file_type == "pyAF":
-            # The first line gives the format of the project. A file of the
-            # current format that can not be read could be corrupted (happens
-            # sometimes while using USB sticks to transfer files, or due to
-            # bad transfers through networks).
-            pyaffile = open(path, "rb")
-            line = pyaffile.readline()
-            if line != str.encode("Format=" + consts.PROJECT_FORMAT + "\n"):
-                result["error"] = consts.OLD_PROJECT_ERROR
-            else:
-                try:
-                    check_project(pyaffile)
-                except (ValueError, IndexError, EOFError, ImportError,
-                        AttributeError, pickle.UnpicklingError):
-                    result["error"] = "Corrupted file"
-            pyaffile.close()
+            # Projects of format 6 (HDF5, see project_codec), or of format 5
+            # (the first line gives the format). A file that can not be read
+            # could be corrupted (happens sometimes while using USB sticks to
+            # transfer files, or due to bad transfers through networks).
+            result["error"], nbrcurves = check_any_project(path)
 
         if result["error"] == "":
             # If no error is found, enable the loading of this file and
@@ -312,6 +303,38 @@ def sort_infos(infos, by="name", descending=False):
                   reverse=descending)
 
 
+def check_any_project(path):
+    """(error, 0) of a project, for the pre_check: error is "" if it can be
+    loaded."""
+    if project_codec.is_hdf5(path):
+        try:
+            with tables.open_file(path, "r") as h5file:
+                info = project_codec.project_info(h5file)
+                if info is None:
+                    return "Corrupted file", 0
+                if info["format"] != consts.PROJECT_FORMAT:
+                    newer = info["format"].isdigit() and \
+                        int(info["format"]) > int(consts.PROJECT_FORMAT)
+                    return (consts.NEWER_PROJECT_ERROR if newer
+                            else "Corrupted file"), 0
+                project_codec.read_project(h5file)
+        except (OSError, ValueError, KeyError, IndexError, TypeError,
+                AttributeError, tables.HDF5ExtError, tables.NoSuchNodeError):
+            return "Corrupted file", 0
+        return "", 0
+    with open(path, "rb") as pyaffile:
+        line = pyaffile.readline()
+        if line != str.encode("Format=" + consts.LEGACY_PROJECT_FORMAT +
+                              "\n"):
+            return consts.OLD_PROJECT_ERROR, 0
+        try:
+            check_project(pyaffile)
+        except (ValueError, IndexError, EOFError, ImportError,
+                AttributeError, pickle.UnpicklingError):
+            return "Corrupted file", 0
+    return "", 0
+
+
 def check_project(pyaffile):
     """Reads the header and the general preferences of a project, after its
     first line (exceptions if the file can not be read)."""
@@ -323,7 +346,7 @@ def check_project(pyaffile):
     globaloffset = int(line.split("=")[1].splitlines()[0])
     for _ in range(nbr_files):
         int(pyaffile.readline().decode().split("=")[1].splitlines()[0])
-    pickle_tools.loads(pyaffile.read(globaloffset))
+    pickle_tools.loads_project(pyaffile.read(globaloffset))
 
 
 def get_file_type(path):

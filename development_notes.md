@@ -31,3 +31,5 @@ Version 5: Sébastien Janel
 → JPK Smart Mapping files, single curves placed on the maps, leveling of the z motor steps
 → Complete new statistics: violin plots + superplots
 → Revamped result export with JSON
+→ Nanosurf force maps (beta)
+→ Projects saved as HDF5 with the settings in JSON (format 6, no pickle); projects of format 5 still opened (restricted reading)

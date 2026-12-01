@@ -327,7 +327,8 @@ def run(app):
         from .. import experiment
         for module in ("src.experiment", "pyAF.src.experiment"):
             data = ("c" + module + "\nResultGroup\n.").encode("ascii")
-            if pickle_tools.loads(data) is not experiment.ResultGroup:
+            if pickle_tools.loads_project(data) is not \
+                    experiment.ResultGroup:
                 raise RuntimeError("wrong class for " + module)
         return "module names"
 

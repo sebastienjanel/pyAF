@@ -29,7 +29,15 @@
 # knowledge of the CeCILL license and that you accept its terms.
 
 
-"""Reading of the pickled data of the saved projects."""
+"""Reading of the pickled settings of the saved projects of format 5
+(before the JSON projects, see project_codec). pyAF does not write pickled
+data any more.
+
+The projects are read with a restricted unpickler (loads_project): only
+the classes found in the projects (numpy arrays and scalars, the result,
+condition, sample groups, results and ROIs of pyAF, and a few built-in
+types) can be created, so that reading a project can not run other code.
+"""
 
 import io
 import pickle
@@ -37,20 +45,45 @@ import pickle
 # Package of the code: pyAF.src, or src in some scripts
 PACKAGE = __name__.rsplit(".tools.", 1)[0]
 
+# Classes allowed in the projects (module, name), the modules of pyAF
+# without the package (see ProjectUnpickler.module_name)
+PROJECT_CLASSES = {
+    ("numpy", "dtype"), ("numpy", "ndarray"),
+    ("numpy._core.multiarray", "_reconstruct"),
+    ("numpy._core.multiarray", "scalar"),
+    ("numpy._core.numeric", "_frombuffer"),
+    ("numpy.core.multiarray", "_reconstruct"),
+    ("numpy.core.multiarray", "scalar"),
+    ("numpy.core.numeric", "_frombuffer"),
+    ("builtins", "set"), ("builtins", "frozenset"), ("builtins", "complex"),
+    ("collections", "OrderedDict"),
+    (".experiment", "ResultGroup"), (".experiment", "ConditionGroup"),
+    (".experiment", "SampleGroup"), (".experiment", "Result"),
+    (".experiment", "ROI")}
+
 
 class ProjectUnpickler(pickle.Unpickler):
     """The classes are saved with their module name, which depends on how
     pyAF was started: src.experiment or pyAF.src.experiment. They are looked
-    for in the package of the running code."""
+    for in the package of the running code.
+
+    Only the classes of PROJECT_CLASSES are allowed."""
 
     def find_class(self, module, name):
+        relative = None
         for old in ("pyAF.src", "src"):
             if module == old or module.startswith(old + "."):
-                module = PACKAGE + module[len(old):]
+                relative = module[len(old):]
+                module = PACKAGE + relative
                 break
+        if (relative if relative is not None else module,
+                name) not in PROJECT_CLASSES:
+            raise pickle.UnpicklingError(
+                "Unexpected content in the project: " + module + "." + name)
         return super().find_class(module, name)
 
 
-def loads(data):
-    """As pickle.loads, for the data of the saved projects."""
+def loads_project(data):
+    """As pickle.loads, for the data of the saved projects of format 5
+    (restricted, see PROJECT_CLASSES)."""
     return ProjectUnpickler(io.BytesIO(data)).load()
