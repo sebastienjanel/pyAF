@@ -50,9 +50,36 @@ os.environ.setdefault("QT_API", "pyside6")
 if sys.platform.startswith("linux") and os.environ.get("DISPLAY"):
     os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
 
+def matplotlib_cache(bundle):
+    """Settings folder of matplotlib (font cache) for the application
+    built with PyInstaller: kept between the launches. PyInstaller gives it a
+    new temporary folder at each launch, the cache of the fonts was built
+    again each time (several seconds). One folder per location of the
+    application (the fonts of matplotlib are in it)."""
+    import hashlib
+    if sys.platform == "darwin":
+        root = os.path.expanduser("~/Library/Caches")
+    elif sys.platform == "win32":
+        root = os.environ.get("LOCALAPPDATA") or \
+            os.path.expanduser("~\\AppData\\Local")
+    else:
+        root = os.environ.get("XDG_CACHE_HOME") or \
+            os.path.expanduser("~/.cache")
+    key = hashlib.sha1(bundle.encode("utf-8", "replace")).hexdigest()[:12]
+    folder = os.path.join(root, "pyAF", "matplotlib-" + key)
+    try:
+        os.makedirs(folder, exist_ok=True)
+    except OSError:
+        # Not writable: the temporary folder of PyInstaller
+        return
+    if os.access(folder, os.W_OK):
+        os.environ["MPLCONFIGDIR"] = folder
+
+
 if getattr(sys, 'frozen', False):
     # Running in a bundle
     base_path = sys._MEIPASS
+    matplotlib_cache(base_path)
 else:
     # Running in normal Python
     base_path = os.path.abspath(os.path.dirname(__file__))

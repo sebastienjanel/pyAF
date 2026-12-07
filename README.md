@@ -45,7 +45,7 @@ Minimum systems (64 bits): macOS 14, Windows 10, Ubuntu 22.04 or another Linux w
 - **Windows** (`.zip`): unzip it (e.g. in Documents) and run `pyAF.exe` in the `pyAF` folder. The application is not signed: if Windows SmartScreen shows a warning, click "More info", then "Run anyway".
 - **Linux** (`.tar.xz`): extract it where you want to keep it (`tar -xJf pyAF-*.tar.xz`), then add pyAF to the applications menu once with `pyAF/install.sh` (no administrator rights needed; run it again if you move the folder, `pyAF/install.sh --uninstall` removes the launcher). You can also run `pyAF/pyAF` directly. Qt may need `libxcb-cursor0` (see Known issues).
 
-The applications take about 0.5 GB once installed (Qt and VTK for the 3D view) and a few seconds to start.
+The applications take about 0.5 GB once installed (Qt and VTK for the 3D view) and a few seconds to start (longer the first time, and after moving the application: the cache of the fonts is built).
 
 Projects (.pyaf) saved with versions before pyAF 5 cannot be opened: load the AFM files again and compute them.
 
