@@ -1023,6 +1023,20 @@ class CurveSorting(unittest.TestCase):
             self.assertEqual(numbers.shape, (3, 6))
             self.assertTrue(numpy.isnan(shape).all())
 
+    def test_uncertain_curves(self):
+        """Curves to check: probability between 0.25 and 0.75, not
+        marked, not missing, the closest to 0.5 first, in all the files."""
+        first = numpy.array([[0.1, 0.5], [0.3, numpy.nan]])
+        second = numpy.array([[0.74, 0.9, 0.45]])
+        self.assertEqual(
+            curve_sorting.uncertain_curves([first, second]),
+            [(0, 0, 1), (1, 0, 2), (0, 1, 0), (1, 0, 0)])
+        self.assertEqual(
+            curve_sorting.uncertain_curves([first, second],
+                                           marked=[(0, 0, 1), (1, 0, 0)]),
+            [(1, 0, 2), (0, 1, 0)])
+        self.assertEqual(curve_sorting.uncertain_curves([]), [])
+
     def test_resampled(self):
         values = numpy.arange(64.0).reshape(1, 64)
         self.assertTrue(numpy.allclose(

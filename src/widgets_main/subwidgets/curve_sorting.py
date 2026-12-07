@@ -46,7 +46,9 @@ from ...widgets.progressbar import Progressbar
 
 class CurveSortingWidget(QtWidgets.QGroupBox):
     """Good and Bad (marks of the curve displayed), Sort all files (the
-    curves of all the files sorted, the bad ones discarded) and Undo."""
+    curves of all the files sorted, the bad ones discarded), Check
+    uncertain (the curves the sorting is the least sure of displayed one
+    after the other, to be marked) and Undo."""
 
     def __init__(self, parent):
         super().__init__("Curve sorting")
@@ -60,6 +62,11 @@ class CurveSortingWidget(QtWidgets.QGroupBox):
         self.discarded = {}
         # Measures of the curves of the files: unique id -> measures
         self.measures = {}
+        # Curves to check, from the last Sort all files: [(unique id of
+        # the file, i, j)], the most uncertain first; position of the next
+        # one to display
+        self.uncertain = []
+        self.next_uncertain = 0
 
         self.BT_good = PYAFButton(self, "good", "Good", size=72)
         self.BT_good.setToolTip(
@@ -71,24 +78,50 @@ class CurveSortingWidget(QtWidgets.QGroupBox):
             button.setCheckable(True)
         self.BT_complete = PYAFButton(self, "complete", "Sort all files",
                                       size=0)
+        self.BT_uncertain = PYAFButton(self, "uncertain", "Check uncertain",
+                                       size=0)
         self.BT_undo = PYAFButton(self, "undo", "Undo", size=0)
         self.BT_undo.setToolTip(
             "Keep again the curves discarded by Sort all files")
 
-        # Compact: small gaps between the buttons
-        layout = QtWidgets.QHBoxLayout()
+        # Good, Bad, Sort all files; Check uncertain (below Good and Bad),
+        # Undo. Compact: small gaps between the buttons
+        layout = QtWidgets.QGridLayout()
         layout.setContentsMargins(6, 2, 6, 4)
-        layout.setSpacing(4)
-        layout.addStretch(1)
-        layout.addWidget(self.BT_good)
-        layout.addWidget(self.BT_bad)
-        layout.addSpacing(1)
-        layout.addWidget(self.BT_complete)
-        layout.addWidget(self.BT_undo)
-        layout.addStretch(1)
+        layout.setHorizontalSpacing(4)
+        layout.setVerticalSpacing(4)
+        layout.addWidget(self.BT_good, 0, 0)
+        layout.addWidget(self.BT_bad, 0, 1)
+        layout.addWidget(self.BT_complete, 0, 2)
+        layout.addWidget(self.BT_uncertain, 1, 0, 1, 2)
+        layout.addWidget(self.BT_undo, 1, 2)
+        layout.setColumnStretch(3, 1)
         self.setLayout(layout)
 
         self.update_widget()
+
+    def set_width(self, width):
+        """Width of the box: the buttons share it (three columns)."""
+        self.setFixedWidth(width)
+        layout = self.layout()
+        # Frame of the box (style), around the layout and its margins
+        frame = self.minimumSizeHint().width() - \
+            layout.minimumSize().width()
+        margins = layout.contentsMargins()
+        spacing = layout.horizontalSpacing()
+        column = (width - frame - margins.left() - margins.right() -
+                  2 * spacing) // 3
+        for button, size in ((self.BT_good, column), (self.BT_bad, column),
+                             (self.BT_complete, column),
+                             (self.BT_uncertain, 2 * column + spacing),
+                             (self.BT_undo, column)):
+            button.base_width = size
+            button.update_width()
+
+    def row_height(self):
+        """Height of a row of buttons, with the gap between the rows."""
+        return self.BT_good.maximumHeight() + \
+            self.layout().verticalSpacing()
 
     def current(self):
         """File and position of the curve displayed."""
@@ -125,6 +158,23 @@ class CurveSortingWidget(QtWidgets.QGroupBox):
         self.BT_complete.setEnabled(curve_sorting.available() and
                                     bool(self.marks))
         self.BT_undo.setEnabled(any(self.discarded.values()))
+        left = len(self.uncertain_left())
+        self.BT_uncertain.setText("Check uncertain (%d)" % left if left
+                                  else "Check uncertain")
+        self.BT_uncertain.setEnabled(bool(left))
+        if self.uncertain:
+            tip = "Display the next curve the sorting is the least sure\n" \
+                "of (%d not marked yet), to mark it Good or Bad. After\n" \
+                "about ten marks, Sort all files again: fewer curves\n" \
+                "remain uncertain." % left
+        else:
+            tip = "After Sort all files: display one after the other the\n" \
+                "curves the sorting is the least sure of, to mark them."
+        self.BT_uncertain.setToolTip(tip)
+
+    def uncertain_left(self):
+        """Curves to check not marked yet."""
+        return [key for key in self.uncertain if key not in self.marks]
 
     def forget_removed_files(self):
         """No marks, discarded curves or measures of the removed files."""
@@ -134,6 +184,10 @@ class CurveSortingWidget(QtWidgets.QGroupBox):
         for store in (self.discarded, self.measures):
             for uid in [uid for uid in store if uid not in ids]:
                 del store[uid]
+        if any(key[0] not in ids for key in self.uncertain):
+            self.uncertain = [key for key in self.uncertain
+                              if key[0] in ids]
+            self.next_uncertain = 0
 
     def button_clicked(self, name):
         """Called when a button is clicked."""
@@ -141,8 +195,12 @@ class CurveSortingWidget(QtWidgets.QGroupBox):
             self.mark(name == "bad")
         elif name == "complete":
             self.complete()
+        elif name == "uncertain":
+            self.check_uncertain()
         elif name == "undo":
             self.undo()
+            self.uncertain = []
+            self.next_uncertain = 0
             self.refresh()
             self.update_widget()
 
@@ -202,6 +260,12 @@ class CurveSortingWidget(QtWidgets.QGroupBox):
                                               str(error))
             return
         self.undo()
+        marked = [(index[uid], i, j) for (uid, i, j) in self.marks]
+        self.uncertain = [
+            (files[number].unique_id, i, j) for number, i, j in
+            curve_sorting.uncertain_curves(probabilities, marked)
+            if not files[number].is_outside(i, j)]
+        self.next_uncertain = 0
         total = 0
         for data, proba in zip(files, probabilities):
             bad = numpy.nan_to_num(proba, nan=0.0) >= 0.5
@@ -226,6 +290,40 @@ class CurveSortingWidget(QtWidgets.QGroupBox):
             "%d curve%s discarded in %d file%s (Undo keeps them again)."
             % (total, "s" if total != 1 else "", number,
                "s" if number != 1 else ""))
+
+    def check_uncertain(self):
+        """The next curve to check displayed (the most uncertain first,
+        again from the first one after the last one)."""
+        self.forget_removed_files()
+        left = set(self.uncertain_left())
+        if not left:
+            self.update_widget()
+            return
+        number = len(self.uncertain)
+        for step in range(number):
+            position = (self.next_uncertain + step) % number
+            if self.uncertain[position] in left:
+                break
+        self.next_uncertain = position + 1
+        uid, i, j = self.uncertain[position]
+        self.logger.debug("Curve sorting: checking %s", (uid, i, j))
+        self.show_curve(uid, i, j)
+        self.update_widget()
+
+    @staticmethod
+    def show_curve(uid, i, j):
+        """Curve i, j of a file displayed (the file selected if needed)."""
+        main = widgets_list.widget_main
+        data_id = next(number for number, data in enumerate(shared.exp.list)
+                       if data.unique_id == uid)
+        if data_id == shared.exp.id_selected:
+            if not shared.exp.current_data.is_single:
+                main.change_curve(i + 1, j + 1)
+            return
+        shared.exp.id_selected = data_id
+        shared.exp.meshgrid_click_xpos = i
+        shared.exp.meshgrid_click_ypos = j
+        main.file_changed("box")
 
     def undo(self):
         """The curves discarded by the last Sort all files kept again (not

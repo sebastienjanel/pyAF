@@ -57,6 +57,8 @@ COMPONENTS = 10
 PCA_CURVES = 20000
 # Marks of each kind at least
 MIN_MARKS = 2
+# Curves to check: probability to be bad between these values
+UNCERTAIN = (0.25, 0.75)
 
 
 class CurveSortingError(Exception):
@@ -224,3 +226,22 @@ def bad_probability(all_features, marks):
             proba[valid] = forest.predict_proba(flat[valid])[:, 1]
         result.append(proba.reshape(nbr_x, nbr_y))
     return result
+
+
+def uncertain_curves(probabilities, marked=(), limits=UNCERTAIN):
+    """Curves to check: the ones the sorting is the least sure of, as
+    (index of the file, i, j), from the most uncertain (probability to be
+    bad closest to 0.5). probabilities: for each file, [x][y] (nan for the
+    missing curves); marked: (index of the file, i, j) of the curves
+    already marked (not to check)."""
+    marked = set(marked)
+    low, high = limits
+    curves = []
+    for index, proba in enumerate(probabilities):
+        values = numpy.nan_to_num(proba, nan=-1.0)
+        for i, j in numpy.argwhere((values >= low) & (values <= high)):
+            if (index, int(i), int(j)) not in marked:
+                curves.append((abs(float(proba[i, j]) - 0.5), index,
+                               int(i), int(j)))
+    curves.sort()
+    return [(index, i, j) for _, index, i, j in curves]

@@ -280,10 +280,6 @@ class DataWidget(PYAFWidget):
         self.meshgrid.setSizePolicy(QtWidgets.QSizePolicy.Expanding, pol)
         self.meshgrid.setMaximumWidth(self.mesh_size[0])
 
-        self.HL_box_infos = QtWidgets.QHBoxLayout()
-        self.HL_box_infos.addWidget(self.box_info1)
-        self.HL_box_infos.addWidget(self.box_cantilever)
-
         name = "widget_plot_selector_data"
         self.plot_selector = PlotSelectorWidget(self, name)
 
@@ -307,20 +303,35 @@ class DataWidget(PYAFWidget):
         width = max(self.box_cantilever.width(),
                     self.curve_sorting.sizeHint().width())
         self.box_cantilever.setFixedWidth(width)
-        self.curve_sorting.setFixedWidth(width)
-        # Same height as the sorting box, also without the pixel fields and
-        # buttons (single curve)
-        self.box_navigation.setFixedHeight(
-            self.curve_sorting.sizeHint().height())
+        self.curve_sorting.set_width(width)
+        # The sorting box has two rows of buttons, the navigation one: the
+        # second row takes its height from the calibration box (empty at
+        # the bottom), the file parameters and the navigation keep theirs.
+        # Both columns end at the same height
+        sorting = self.curve_sorting.sizeHint().height()
+        navigation = sorting - self.curve_sorting.row_height()
+        self.box_navigation.setFixedHeight(navigation)
+        self.curve_sorting.setFixedHeight(sorting)
+        calibration = max(self.box_cantilever.minimumSizeHint().height(),
+                          self.box_info1.maximumHeight() + navigation -
+                          sorting)
+        self.box_cantilever.setFixedHeight(calibration)
+        self.box_info1.setFixedHeight(calibration + sorting - navigation)
 
-        # Both boxes on one row, above the map and the curve, aligned with
-        # the file parameters and the calibration above
-        self.HL_controls = QtWidgets.QHBoxLayout()
-        self.HL_controls.addWidget(self.box_navigation)
-        self.HL_controls.addWidget(self.curve_sorting)
+        # File parameters and navigation on the left, as wide as possible;
+        # calibration and sorting on the right edge of the window, above
+        # the map and the curve
+        self.VL_boxes_left = QtWidgets.QVBoxLayout()
+        self.VL_boxes_left.addWidget(self.box_info1)
+        self.VL_boxes_left.addWidget(self.box_navigation)
+        self.VL_boxes_right = QtWidgets.QVBoxLayout()
+        self.VL_boxes_right.addWidget(self.box_cantilever)
+        self.VL_boxes_right.addWidget(self.curve_sorting)
+        self.HL_boxes = QtWidgets.QHBoxLayout()
+        self.HL_boxes.addLayout(self.VL_boxes_left)
+        self.HL_boxes.addLayout(self.VL_boxes_right)
 
-        self.GL_data.addLayout(self.HL_box_infos, 0, 0, 1, 0)
-        self.GL_data.addLayout(self.HL_controls, 1, 0, 1, 2)
+        self.GL_data.addLayout(self.HL_boxes, 0, 0, 1, 2)
         self.GL_data.addWidget(self.meshgrid, 3, 0)
         self.GL_data.addWidget(self.canvas_stack, 3, 1)
 
