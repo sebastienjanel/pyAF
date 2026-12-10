@@ -957,6 +957,37 @@ def synthetic_curves(kinds, seed=0, points=300):
     return numpy.array(approach), numpy.array(retraction)
 
 
+class ViolinDensity(unittest.TestCase):
+    """Background violin of the SuperPlots: the density of the violins of
+    seaborn (Plots tab), same bandwidth and limits."""
+
+    def test_same_as_seaborn(self):
+        from seaborn._statistics import KDE
+        from src.plots.results.single import violin_density
+        values = numpy.random.default_rng(3).lognormal(1.0, 0.6, 300)
+        for bw_adjust, cut, log in ((1.0, 2, False), (0.5, 0, False),
+                                    (2.0, 2, True), (1.0, 0, True)):
+            grid, density = violin_density(values, bw_adjust, cut, log)
+            x = numpy.log10(values) if log else values
+            kde = KDE(bw_method="scott", bw_adjust=bw_adjust, cut=cut,
+                      gridsize=100)
+            expected, support = kde(x)
+            if log:
+                support = 10 ** support
+            self.assertTrue(numpy.allclose(grid, support))
+            self.assertTrue(numpy.allclose(density, expected))
+        # Limited to the values
+        grid, _ = violin_density(values, cut=0)
+        self.assertAlmostEqual(grid[0], values.min())
+        self.assertAlmostEqual(grid[-1], values.max())
+
+    def test_too_few_values(self):
+        from src.plots.results.single import violin_density
+        self.assertIsNone(violin_density([2.0]))
+        self.assertIsNone(violin_density([2.0, 2.0, 2.0]))
+        self.assertIsNone(violin_density([-1.0, 0.0, 5.0], log_scale=True))
+
+
 class CurveSorting(unittest.TestCase):
     """Bad curves learned from a few marked curves, whatever they are."""
 

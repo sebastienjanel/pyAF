@@ -34,7 +34,9 @@
 import numpy
 
 from .plot_results import PlotResults
-from .single import set_white_background, quasirandom_offsets
+from .single import set_white_background, quasirandom_offsets, \
+    violin_density
+from ... import experiment
 from ... import shared
 from ...gui_styles import theme_handler
 from ...tools import palettes
@@ -100,14 +102,19 @@ class PlotSuperPlot(PlotResults):
         if opts["curves"]:
             curves = [c["curves"][c["curves"] > 0] if log else c["curves"]
                       for c in conditions]
-            positions = [i for i, v in enumerate(curves) if len(v)]
-            parts = ax.violinplot([curves[i] for i in positions],
-                                  positions=positions, widths=0.8,
-                                  showextrema=False)
-            for body in parts["bodies"]:
-                body.set_facecolor("0.6")
-                body.set_edgecolor("none")
-                body.set_alpha(0.25)
+            # Same density as the violins of the Plots tab (bandwidth and
+            # limits of its options), each of width 0.8
+            violin = experiment.get_violin_options(shared.exp)
+            for i, values in enumerate(curves):
+                outline = violin_density(
+                    values, violin["bw_adjust"],
+                    0 if violin["cut"] else 2, log)
+                if outline is None:
+                    continue
+                grid, density = outline
+                half = 0.4 * density / density.max()
+                ax.fill_betweenx(grid, i - half, i + half, color="0.6",
+                                 alpha=0.25, linewidth=0)
 
         # Maps (small dots), beeswarm in each condition
         map_values = [numpy.array([m["value"] for r in c["replicates"]

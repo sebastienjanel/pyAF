@@ -363,6 +363,31 @@ def set_white_background(fig, ax):
         text.set_color("black")
 
 
+def violin_density(values, bw_adjust=1.0, cut=2.0, log_scale=False,
+                   gridsize=100):
+    """Outline of a violin, as seaborn.violinplot draws it: Gaussian kernel
+    density, bandwidth of Scott's rule (scipy: standard deviation of the
+    values x n^(-1/5)) multiplied by bw_adjust, from cut bandwidths below the
+    smallest value to cut bandwidths above the largest one; on the log10 of
+    the values for a log scale. Returns the values (grid) and the density,
+    or None if there are fewer than two different values."""
+    x = numpy.asarray(values, dtype=float)
+    x = x[numpy.isfinite(x)]
+    if log_scale:
+        x = numpy.log10(x[x > 0])
+    if len(x) < 2 or numpy.ptp(x) == 0:
+        return None
+    kde = stats.gaussian_kde(x)
+    kde.set_bandwidth(kde.factor * bw_adjust)
+    bandwidth = numpy.sqrt(kde.covariance.squeeze())
+    grid = numpy.linspace(x.min() - cut * bandwidth,
+                          x.max() + cut * bandwidth, gridsize)
+    density = kde(grid)
+    if log_scale:
+        grid = 10 ** grid
+    return grid, density
+
+
 def quasirandom_offsets(values, bw_adjust, density_norm, log_scale):
     """Horizontal shifts of the values inside the violins (quasirandom
     beeswarm of ggbeeswarm): proportional to the density at each value,

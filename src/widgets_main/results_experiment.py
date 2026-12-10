@@ -169,7 +169,8 @@ class ResultsExperimentWidget(PYAFWidget):
                                "tests")
         self.CB_curves = PYAFToggle(self, "curves", "")
         self.CB_curves.setToolTip(
-            "Violin of all the curves of the condition in the background")
+            "Violin of all the curves of the condition in the background\n"
+            "(bandwidth and limits of the violin options of the Plots tab)")
         self.CB_white = PYAFToggle(self, "white", "")
         form.addRow("Control", self.list_control)
         form.addRow("Replicates", self.list_paired)
