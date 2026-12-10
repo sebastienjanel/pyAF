@@ -421,6 +421,12 @@ QScrollArea#fileList
     background-color: transparent;
 }
 
+/* The arrow keys up and down change the file (data tab) */
+QScrollArea#fileList:focus
+{
+    border: 1px solid #3b8eea;
+}
+
 QScrollArea#fileList > QWidget,
 QFrame#fileListContent
 {

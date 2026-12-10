@@ -94,6 +94,10 @@ class DataWidget(PYAFWidget):
         self.list_widget = QtWidgets.QScrollArea()
         # One list: border and background of the style sheets (fileList)
         self.list_widget.setObjectName("fileList")
+        # Once clicked, the arrow keys up and down change the file (see
+        # eventFilter); a click on the map gives them back to the map
+        self.list_widget.setFocusPolicy(QtCore.Qt.ClickFocus)
+        self.list_widget.installEventFilter(self)
         self.list_widget.setWidgetResizable(True)
         self.list_widget.setSizePolicy(QtWidgets.QSizePolicy.Minimum,
                                        QtWidgets.QSizePolicy.Expanding)
@@ -353,7 +357,21 @@ class DataWidget(PYAFWidget):
 
         Triggers an update of the info fields when clicking in the input field
         for the spring constant, deflection sensitivity or temperature.
+
+        In the file list (once clicked), the arrow keys up and down change
+        the file, left and right the curve of the map.
         """
+        if obj is self.list_widget and \
+                event.type() == QtCore.QEvent.KeyPress:
+            key = event.key()
+            if key in (QtCore.Qt.Key_Up, QtCore.Qt.Key_Down):
+                self.step_file(-1 if key == QtCore.Qt.Key_Up else 1)
+                return True
+            if key in (QtCore.Qt.Key_Left, QtCore.Qt.Key_Right):
+                widgets_list.widget_main.change_curve_by_key(
+                    "left" if key == QtCore.Qt.Key_Left else "right")
+                return True
+
         # Check if its a click
         if event.type() == QtCore.QEvent.MouseButtonPress:
             # Check if it's a click on an input field
@@ -667,8 +685,22 @@ class DataWidget(PYAFWidget):
             if i != current_id:
                 self.list_boxes[i].setStyleSheet(self.list_unsel_styles[i])
 
+    def step_file(self, step):
+        """The previous (-1) or next (1) file of the list selected."""
+        new_id = shared.exp.id_selected + step
+        if not 0 <= new_id < len(shared.exp.list):
+            return
+        shared.exp.id_selected = new_id
+        widgets_list.widget_main.file_changed("box")
+        if new_id < len(self.list_boxes):
+            self.list_widget.ensureWidgetVisible(self.list_boxes[new_id], 0,
+                                                 0)
+
     def mesh_press(self, event):
         """Called when the meshgrid is clicked."""
+        # The arrow keys move on the map again (not in the file list)
+        if self.list_widget.hasFocus():
+            self.parent.setFocus()
         if event.button == 1 and event.inaxes == self.meshgrid.canvas.axes:
             xpos, ypos = misc_tools.get_position_on_meshgrid(event)
 
