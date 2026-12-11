@@ -67,6 +67,7 @@ from .results.groups import PlotGroupedResults
 from .results.superplot import PlotSuperPlot
 from .slices.plot_slices import PlotSlices
 from .events_per_scan.plot_events_per_scan import PlotEventsPerScan
+from .results.median_time import PlotMedianTime
 from .profiles.plot_profiles import PlotProfiles
 from .curves.tilt_correction import PlotTiltPreview
 
@@ -386,6 +387,8 @@ class PYAFPlot(FigureCanvasQTAgg):
             self.canvas = PlotSlices(self)
         elif p_type == "events_per_scan":
             self.canvas = PlotEventsPerScan(self)
+        elif p_type == "median_time":
+            self.canvas = PlotMedianTime(self)
         elif p_type == "profiles":
             self.canvas = PlotProfiles(self)
         else:

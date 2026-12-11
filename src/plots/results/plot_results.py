@@ -75,7 +75,8 @@ class PlotResults(MainPlot):
             # Check if we have some slopes, in this case the label is different
             found_slope = False
             found_stiffness = False
-            if pt == "results_single":
+            # (the median vs time window shows the rows of the plots tab)
+            if pt in ("results_single", "median_time"):
                 for res in shared.exp.results_list:
                     data = shared.exp.list[res.data_id]
                     model = data.used_stiffness_model_selected

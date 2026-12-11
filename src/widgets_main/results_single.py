@@ -51,6 +51,7 @@ from ..widgets.events_filters import ChangeFilterWidget
 from ..widgets.events_filters import DIST_TOOLTIP, SLOPE_TOOLTIP
 from ..tools import event_filter_tools
 from ..widgets.dfs import DFSWidget
+from ..widgets.median_time import MedianTimeWidget
 from ..plots.PYAFPlot import PYAFPlot
 from ..tools.PYAFWidget import PYAFWidget
 from ..tools.gui_tools import PYAFTableWidget
@@ -260,6 +261,11 @@ class ResultsSingleWidget(PYAFWidget):
         label = "Events per scan"
         self.BT_events_per_scan = PYAFButton(self, "events_per_scan", label)
         self.BT_dfs = PYAFButton(self, "dfs", "DFS")
+        self.BT_median_time = PYAFButton(self, "median_time", "vs Time")
+        self.BT_median_time.setToolTip(
+            "Median of each checked row vs the start time of its file (or "
+            "vs the number of the file):\na trend along the experiment can "
+            "be a drift of the instrument or a problem of calibration")
 
         # self.list_values = PYAFComboBox(self, "values")
         # self.list_values.addItem("Values")
@@ -273,6 +279,7 @@ class ResultsSingleWidget(PYAFWidget):
         self.HL_hist_buttons.addStretch(1)
         self.HL_hist_buttons.addWidget(self.BT_events_per_scan)
         self.HL_hist_buttons.addWidget(self.BT_dfs)
+        self.HL_hist_buttons.addWidget(self.BT_median_time)
 
         # Plot and its options, then the results type and the buttons, then
         # the files
@@ -319,6 +326,9 @@ class ResultsSingleWidget(PYAFWidget):
         if self.MPL_canva.size() != QtCore.QSize(width, height):
             self.MPL_canva.resize(width, height)
         self.MPL_canva.update_plot()
+        # The median vs time window shows the same rows
+        if widgets_list.widget_median_time is not None:
+            widgets_list.widget_median_time.update_widget()
 
     def eventFilter(self, obj, event):
         """Redraw the plot when the visible area is resized."""
@@ -712,6 +722,15 @@ class ResultsSingleWidget(PYAFWidget):
                 widgets_list.widget_results_experiment.update_widget()
             finally:
                 self.refreshing = False
+
+        elif button == "median_time":
+            if widgets_list.widget_median_time is None:
+                MedianTimeWidget(self)
+                widgets_list.widget_median_time.show()
+            else:
+                # Bring to front
+                widgets_list.widget_median_time.activateWindow()
+                widgets_list.widget_median_time.raise_()
 
         elif button == "events_per_scan":
             if widgets_list.widget_events_per_scan is None:

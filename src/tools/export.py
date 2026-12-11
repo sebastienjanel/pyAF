@@ -166,6 +166,7 @@ def file_info(result, data):
             "replicate": group.name,
             "name": result.name,
             "file_name": data.filename,
+            "start_time": data.date or "",
             "condition_id": condition.condition_id,
             "replicate_id": group.group_id,
             "file_id": result.data_id}

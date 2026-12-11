@@ -74,6 +74,7 @@ widget_info = None
 widget_flatten = None
 widget_multimeshgrids = None
 widget_events_per_scan = None
+widget_median_time = None
 widget_meshgrid_options = None
 widget_slices = None
 widget_clean_up = None

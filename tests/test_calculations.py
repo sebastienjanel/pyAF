@@ -1208,6 +1208,37 @@ class Statistics(unittest.TestCase):
         self.assertTrue(all(numpy.isnan(summary([numpy.nan]))))
 
 
+class MedianVsTime(unittest.TestCase):
+    """x axis of the median vs time window."""
+
+    def test_x_modes(self):
+        import datetime
+        from src.plots.results.median_time import x_values, start_time
+        t0 = datetime.datetime(2020, 10, 22, 11, 0, 0)
+        points = [{"file": 1, "time": t0},
+                  {"file": 2, "time": None},
+                  {"file": 3, "time": t0 + datetime.timedelta(minutes=30)}]
+        # File #: all the files, with or without start time
+        x, label, kept = x_values(points, "File #")
+        self.assertEqual((x, label, len(kept)), ([1, 2, 3], "File #", 3))
+        # Elapsed: in minutes, without the files without start time
+        x, label, kept = x_values(points, "Elapsed time")
+        self.assertEqual(x, [0, 30])
+        self.assertTrue(label.endswith("[min]"))
+        self.assertEqual([p["file"] for p in kept], [1, 3])
+        # In hours above 2 h
+        points[2]["time"] = t0 + datetime.timedelta(hours=5)
+        x, label, _ = x_values(points, "Elapsed time")
+        self.assertEqual((x, label[-3:]), ([0, 5], "[h]"))
+        # Dates of the headers (JPK, Nanoscope with microseconds)
+        self.assertEqual(start_time(type("D", (), {
+            "date": "2020-10-22 11:11:21"})), datetime.datetime(
+                2020, 10, 22, 11, 11, 21))
+        self.assertIsNotNone(start_time(type("D", (), {
+            "date": "2020-10-22 11:11:21.500000"})))
+        self.assertIsNone(start_time(type("D", (), {"date": None})))
+
+
 class LimitedList(unittest.TestCase):
     """Lists of the messages: at most MAX_LISTED items, the whole list in
     "Show Details..." (the boxes were taller than the screen)."""
