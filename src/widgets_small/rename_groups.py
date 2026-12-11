@@ -33,6 +33,7 @@
 """Widget used to rename the groups."""
 
 from qtpy import QtWidgets
+from ..tools import gui_tools
 from ..tools.gui_tools import PYAFButton
 from ..tools.PYAFWidget import PYAFWidget
 from ..tools.gui_tools import PYAFInput
@@ -50,13 +51,17 @@ class RenameGroupsWidget(PYAFWidget):
         self.input_list = []
 
         VL = QtWidgets.QVBoxLayout()
+        # The fields in a scroll area: many replicates made the window taller
+        # than the screen
+        VL_fields = QtWidgets.QVBoxLayout()
 
         for i in range(1, len(shared.exp.groups_list)):
             field = PYAFInput(self, "input", "Name", width=200)
             field.changeValue(shared.exp.groups_list[i].name)
             self.input_list.append(field)
-            VL.addWidget(field)
+            VL_fields.addWidget(field)
 
+        VL.addWidget(gui_tools.screen_scroll_area(VL_fields))
         self.button_ok = PYAFButton(self, "button_ok", "OK")
 
         VL.addWidget(self.button_ok)

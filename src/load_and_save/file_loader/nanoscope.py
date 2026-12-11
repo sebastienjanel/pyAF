@@ -458,18 +458,23 @@ class LoaderNanoscope:
 
             if shared.exp.missing_z_positions:
                 # Create a message box
-                str_error_pos = ""
-                for a, b in shared.exp.missing_z_positions:
-                    str_error_pos = str_error_pos + "<li> " + f"{a}, {b}" + "</li>"
-
+                # At most gui_tools.MAX_LISTED positions (the others in
+                # "Show Details...")
+                from ...tools import gui_tools
+                lines, more = gui_tools.limited_list(
+                    (f"{a}, {b}" for a, b in shared.exp.missing_z_positions),
+                    "position")
                 text = f"While unpacking the piezo height image from file {self.file_name} there was an error unpacking data on positions: <ul>" \
-                       + str_error_pos + "</ul>These positions will be skiped."
+                       + "".join("<li>" + line + "</li>" for line in lines) \
+                       + "</ul>These positions are skipped."
 
                 msg_corr = QtWidgets.QMessageBox()
                 msg_corr.setText("Error (Failed to unpack data)")
                 msg_corr.setInformativeText(text)
                 msg_corr.setIcon(QtWidgets.QMessageBox.Critical)
                 msg_corr.addButton("OK", QtWidgets.QMessageBox.AcceptRole)
+                if more:
+                    msg_corr.setDetailedText(more)
                 msg_corr.exec_()
 
             # Go to 0

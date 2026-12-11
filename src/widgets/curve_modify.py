@@ -37,6 +37,7 @@ import logging
 import platform
 from qtpy import QtCore, QtWidgets
 from ..tools import tilt_tools
+from ..tools import gui_tools
 from ..tools.gui_tools import PYAFButton
 from ..tools.gui_tools import PYAFInput
 from ..tools.gui_tools import PYAFToggle
@@ -282,10 +283,18 @@ class CurveModWidget(PYAFWidget):
                 notes.append(name + ": " + " and ".join(parts) +
                              " (" + listed + ")")
         if notes:
-            QtWidgets.QMessageBox.information(
-                self, "Tilt correction",
+            # At most gui_tools.MAX_LISTED files (the others in "Show
+            # Details...")
+            notes, more = gui_tools.limited_list(notes, "file")
+            box = QtWidgets.QMessageBox(self)
+            box.setIcon(QtWidgets.QMessageBox.Information)
+            box.setWindowTitle("Tilt correction")
+            box.setText(
                 "The slope of each file comes from all its baselines; check "
                 "these curves:\n\n" + "\n".join(notes))
+            if more:
+                box.setDetailedText(more)
+            box.exec()
         return corrected > 0
 
     def checkbox_clicked(self, what):

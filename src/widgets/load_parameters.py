@@ -76,11 +76,13 @@ def load_parameters(parent):
     if changes:
         lines = ["%s: %s → %s" % (name, old, new)
                  for name, (old, new) in sorted(changes.items())]
+        lines, more = gui_tools.limited_list(lines, "setting")
         gui_tools.show_success(
             parent, "Parameters loaded for " + target + ": " +
             str(len(changes)) + " setting" + ("s" if len(changes) > 1
                                               else "") +
-            " changed.\nCompute again to apply them.\n\n" + "\n".join(lines))
+            " changed.\nCompute again to apply them.\n\n" + "\n".join(lines),
+            more=more)
     else:
         gui_tools.show_success(
             parent, "Parameters loaded for " + target + ": the settings "

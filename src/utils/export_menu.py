@@ -219,7 +219,8 @@ def done(parent, files):
     """Message with the written files."""
     folder = os.path.dirname(files[0])
     names = [os.path.relpath(f, folder) for f in files]
+    shown, more = gui_tools.limited_list(names, "file")
     gui_tools.show_success(
         parent, "Export complete", str(len(files)) + " file" +
         ("s" if len(files) > 1 else "") + " written in " + folder + ":\n" +
-        "\n".join(names))
+        "\n".join(shown), more=more)

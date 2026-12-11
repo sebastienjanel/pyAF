@@ -54,8 +54,6 @@ from .. import consts
 # Maps of the viscoelasticity with the same color scale in all the files at
 # load (the moduli, as the elasticity, keep the scale of each file)
 VISCO_MAPS = ("visco_fluidity", "visco_tan_delta")
-# Maximum number of files listed in the message about the short curves
-MAX_LISTED_FILES = 10
 
 
 class Load:
@@ -157,66 +155,58 @@ class Load:
             shared.exp.meshgrid_click_xpos, shared.exp.meshgrid_click_ypos = \
                 shared.exp.current_data.nearest_inside(0, 0)
 
-        # Display a message if some curves are too short to be fitted
-        lines = ""
-        for data in self.files_short_curves[:MAX_LISTED_FILES]:
-            # Short name (as in the plots)
-            from ..experiment import auto_short_name
-            name = auto_short_name(os.path.basename(str(data.filename)))
-            total = data.nbr_pixels_x * data.nbr_pixels_y
-            lines += "<li>" + name + " : " + \
-                str(len(data.corrupted_curves)) + " of " + str(total) + \
-                " curves</li>"
-        others = len(self.files_short_curves) - MAX_LISTED_FILES
-        if others > 0:
-            lines += "<li>... and " + str(others) + " other file" + \
-                ("s" if others > 1 else "") + "</li>"
+        # The messages list at most gui_tools.MAX_LISTED files (the others
+        # in "Show Details...")
+        from ..experiment import auto_short_name
 
-        if lines != "" and consts.UNIT_TESTING is False:
+        # Display a message if some curves are too short to be fitted
+        if self.files_short_curves and consts.UNIT_TESTING is False:
+            # Short names (as in the plots)
+            lines, more = gui_tools.limited_list(
+                (auto_short_name(os.path.basename(str(data.filename))) +
+                 " : " + str(len(data.corrupted_curves)) + " of " +
+                 str(data.nbr_pixels_x * data.nbr_pixels_y) + " curves"
+                 for data in self.files_short_curves), "file")
             text = "Some curves are shorter than the baseline window of " \
                 "the point of contact, or have no data, and may not be " \
                 "fitted. The Clean up widget lists these curves: <ul>" + \
-                lines + "</ul>"
+                "".join("<li>" + line + "</li>" for line in lines) + "</ul>"
 
             # Warning (orange sign, as the other messages)
             gui_tools.show_success(None, "Short curves", details=text,
-                                   warning=True)
+                                   warning=True, more=more)
 
         # Display a message if the position of some curves is not in their
         # pixel of the map
         if self.files_misplaced and consts.UNIT_TESTING is False:
-            from ..experiment import auto_short_name
-            lines = "".join(
-                "<li>" + auto_short_name(name) + " : " + str(nbr) +
-                " curves</li>"
-                for name, nbr in self.files_misplaced[:MAX_LISTED_FILES])
+            lines, more = gui_tools.limited_list(
+                (auto_short_name(name) + " : " + str(nbr) + " curves"
+                 for name, nbr in self.files_misplaced), "file")
             text = "The position of some curves recorded by the " \
                 "microscope is not in their pixel of the map: <ul>" + \
-                lines + "</ul>The curves are placed with their index on " \
+                "".join("<li>" + line + "</li>" for line in lines) + \
+                "</ul>The curves are placed with their index on " \
                 "the map. Check the maps of these files."
             gui_tools.show_success(None, "Positions of the curves",
-                                   details=text, warning=True)
+                                   details=text, warning=True, more=more)
 
-        # Check files with missmatch in the number of segments described in the header and the segments found
-        # while loading the file.
-
-        str_missmatch = ""
-        # print(shared.exp.segment_handling)
-        for file in shared.exp.segment_handling:
-            str_missmatch = str_missmatch + "<li> " + f"{file[0]} <ul>" \
-                                          + f"<li>{file[1]} segments are described. </li>" \
-                                          + f"<li>{file[2]} segments where found. </li> </ul>" + "</li>"
-
-        if str_missmatch != "" and consts.UNIT_TESTING is False:
-            text = "On the header of the following files: <ul>"\
-                    + str_missmatch + "</ul>" + "<br>"\
-                    + "[!] Only the found segments will be loaded."
+        # Files with a number of segments in the header different from the
+        # number of segments found while loading the file
+        if shared.exp.segment_handling and consts.UNIT_TESTING is False:
+            lines, more = gui_tools.limited_list(
+                ("%s: %s segments described, %s found" % tuple(file[:3])
+                 for file in shared.exp.segment_handling), "file")
+            text = "On the header of the following files: <ul>" + \
+                "".join("<li>" + line + "</li>" for line in lines) + \
+                "</ul>Only the found segments are loaded."
 
             msg_corr = QtWidgets.QMessageBox()
             msg_corr.setText("Error (Number of segments described on header does not match number of segments found)")
-            msg_corr.setInformativeText(text)
+            msg_corr.setInformativeText(gui_tools.no_wrap_items(text))
             msg_corr.setIcon(QtWidgets.QMessageBox.Critical)
             msg_corr.addButton("OK", QtWidgets.QMessageBox.AcceptRole)
+            if more:
+                msg_corr.setDetailedText(more)
             msg_corr.exec_()
 
         # Reset focus to main window

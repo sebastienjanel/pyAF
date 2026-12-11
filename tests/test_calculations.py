@@ -1208,5 +1208,22 @@ class Statistics(unittest.TestCase):
         self.assertTrue(all(numpy.isnan(summary([numpy.nan]))))
 
 
+class LimitedList(unittest.TestCase):
+    """Lists of the messages: at most MAX_LISTED items, the whole list in
+    "Show Details..." (the boxes were taller than the screen)."""
+
+    def test_limit(self):
+        from src.tools.gui_tools import limited_list, MAX_LISTED
+        # All shown (also one more than the limit: same room as "... and 1")
+        for nbr in (0, MAX_LISTED, MAX_LISTED + 1):
+            items = ["f%d" % i for i in range(nbr)]
+            self.assertEqual(limited_list(items, "file"), (items, None))
+        items = ["<b>f%d</b>" % i for i in range(50)]
+        shown, more = limited_list(iter(items), "file")
+        self.assertEqual(shown[:-1], items[:MAX_LISTED])
+        self.assertEqual(shown[-1], "... and 40 other files")
+        self.assertEqual(more.splitlines(), ["f%d" % i for i in range(50)])
+
+
 if __name__ == "__main__":
     unittest.main()

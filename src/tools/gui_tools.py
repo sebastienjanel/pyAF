@@ -809,10 +809,53 @@ def enable_combobox_item(combobox, position):
     combobox.model().setData(index, 1 | 32, QtCore.Qt.UserRole - 1)
 
 
-def show_success(parent, text, details=None, warning=False):
+MAX_LISTED = 10
+
+
+def screen_scroll_area(layout, fraction=0.6):
+    """Scroll area with the layout (a list of fields, one per replicate...):
+    as tall as its contents, at most a fraction of the height of the screen
+    (the window grew taller than the screen with many rows)."""
+    layout.setContentsMargins(0, 0, 0, 0)
+    inner = QtWidgets.QWidget()
+    inner.setLayout(layout)
+    area = QtWidgets.QScrollArea()
+    area.setWidgetResizable(True)
+    area.setFrameShape(QtWidgets.QFrame.NoFrame)
+    area.setWidget(inner)
+    screen = QtGui.QGuiApplication.screenAt(QtGui.QCursor.pos()) or \
+        QtGui.QGuiApplication.primaryScreen()
+    limit = int(screen.availableGeometry().height() * fraction)
+    hint = inner.sizeHint()
+    area.setMinimumHeight(min(hint.height(), limit))
+    # Room for the scrollbar when the list is cut
+    bar = area.verticalScrollBar().sizeHint().width() \
+        if hint.height() > limit else 0
+    area.setMinimumWidth(hint.width() + bar)
+    return area
+
+
+def limited_list(items, name, limit=MAX_LISTED):
+    """The first items of a list of a message (files, settings...) and a
+    last one "... and n other <name>s": the message boxes grew taller than
+    the screen with many files. Returns the shown items and the whole list
+    as text for the "Show Details..." button of the box (None when all the
+    items are shown)."""
+    items = [str(item) for item in items]
+    # No "... and 1 other": the item takes the same room
+    if len(items) <= limit + 1:
+        return items, None
+    others = len(items) - limit
+    shown = items[:limit] + ["... and %d other %s%s" % (
+        others, name, "s" if others > 1 else "")]
+    return shown, "\n".join(re.sub(r"<[^>]+>", "", item) for item in items)
+
+
+def show_success(parent, text, details=None, warning=False, more=None):
     """Message box for an operation completed successfully, with a green
     check mark, or a warning sign if something needs the attention of the
-    user (explained in the details)."""
+    user (explained in the details). more: text of the "Show Details..."
+    button (the whole list of a long message, see limited_list)."""
     # Imported here to avoid a circular import
     from ..gui_styles.theme_handler import get_icons_path
 
@@ -825,6 +868,8 @@ def show_success(parent, text, details=None, warning=False):
     icon = QtGui.QIcon(os.path.join(get_icons_path(), name))
     msg.setIconPixmap(icon.pixmap(48, 48))
     msg.setStandardButtons(QtWidgets.QMessageBox.Ok)
+    if more:
+        msg.setDetailedText(more)
     msg.exec_()
 
 
