@@ -90,6 +90,8 @@ class RoiManagerWidget(PYAFWidget):
         self.auto_features = None
         self.auto_domes = None
         self.auto_result = None
+        # Walls of the last cell shown (see show_cell_geometry)
+        self.cell_walls = None
 
         self.logger = logging.getLogger()
         self.logger.debug("Opening ROI manager")
@@ -245,9 +247,12 @@ class RoiManagerWidget(PYAFWidget):
 
         self.BT_cell = PYAFButton(self, "cell", "Cell geometry")
         self.BT_cell.setToolTip(
-            "Plant cells: size, axes and curvatures of the cell drawn as the\n"
-            "selected ROI (quadratic surface fitted on its heights), at its\n"
-            "centre and at the single curves recorded inside it.")
+            "Plant cells: size, axes and curvatures of the cell of the\n"
+            "selected ROI, at its centre and at the single curves recorded\n"
+            "inside it. The ROI gives the cell and its axes; the walls\n"
+            "(bottoms of the grooves, drawn on the map) and the curvatures\n"
+            "(quadratic surface on the centre of the cell) come from the\n"
+            "topography, not from the edge of the ROI.")
 
         # Pencil, below the map with the tools
         self.HL_pencil = QtWidgets.QHBoxLayout()
@@ -288,13 +293,14 @@ class RoiManagerWidget(PYAFWidget):
         self.SB_auto_size.valueChanged.connect(self.auto_classify)
         self.SB_dome = QtWidgets.QSpinBox()
         self.SB_dome.setRange(1, 50)
-        self.SB_dome.setValue(5)
+        self.SB_dome.setValue(10)
         self.SB_dome.setSuffix(" %")
         self.SB_dome.setToolTip(
-            "Height of a dome above the grooves around it, in % of the\n"
-            "range of the heights of the map: lower domes (noise, small\n"
-            "bumps) are merged with their neighbors. Lower it if two domes\n"
-            "are merged, raise it if a dome is cut")
+            "Convexity of a dome (curvature of the height, smoothed over\n"
+            "2 µm) above the grooves around it, in % of the range of the\n"
+            "convexity of the map: less convex domes (noise, small bumps)\n"
+            "are merged with their neighbors. Lower it if two domes are\n"
+            "merged, raise it if a dome is cut")
         self.SB_dome.valueChanged.connect(self.auto_classify)
         self.BT_auto_accept = PYAFButton(self, "auto_accept", "Accept")
         self.set_auto_status("")
@@ -583,6 +589,10 @@ class RoiManagerWidget(PYAFWidget):
                 self, title, "Draw the cell as a ROI first (at least 6 "
                 "pixels).")
             return
+        # Axes of the cell, from wall to wall, on the map
+        self.cell_walls = {"file": data.unique_id, "roi": roi,
+                           "pixels": inside, "walls": geometry["walls"]}
+        refresh_rois()
 
         def number(value, digits=4):
             return "%.*g" % (digits, value)
@@ -612,11 +622,16 @@ class RoiManagerWidget(PYAFWidget):
             "<p>Area: " + number(geometry["area"]) + " µm² (" +
             str(geometry["pixels"]) + " pixels)<br>"
             "Major axis: " + number(geometry["angle"], 3) + "° from x<br>"
-            "Half-lengths (centre to edge): L<sub>major</sub> = " +
+            "Half-lengths (centre to the walls): L<sub>major</sub> = " +
             number(geometry["L_major"]) + " µm, L<sub>minor</sub> = " +
             number(geometry["L_minor"]) + " µm<br>"
-            "Quadratic surface fit: RMS " + number(geometry["rms"], 3) +
-            " nm</p>"
+            "Walls found in the topography: " +
+            str(geometry["walls_found"]) + " of 4" +
+            ("" if geometry["walls_found"] == 4 else
+             " (edge of the ROI for the others)") + "<br>"
+            "Quadratic surface fit (centre of the cell, " +
+            str(geometry["fitted"]) + " pixels): RMS " +
+            number(geometry["rms"], 3) + " nm</p>"
             "<table cellspacing='6'><tr><th></th><th>x, y [µm]</th>"
             "<th>κ<sub>major</sub> [1/mm]</th><th>κ<sub>minor</sub> [1/mm]"
             "</th><th>Radii [µm]</th><th>κ<sub>M</sub> [1/mm]</th>"
@@ -625,12 +640,27 @@ class RoiManagerWidget(PYAFWidget):
         if saddle:
             text += ("<p>Saddle: the surface is not a dome there (junction "
                      "between cells?), the shell models do not apply.</p>")
+        text += ("<p>The ROI gives the cell and its axes; the walls (bottoms "
+                 "of the grooves, ends of the axes drawn on the map) and the "
+                 "curvatures come from the topography.</p>")
         box = QtWidgets.QMessageBox(self)
         box.setWindowTitle(title)
         box.setText(title)
         box.setInformativeText(text)
         box.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
         box.exec()
+
+    def cell_overlay(self, data):
+        """Ends of the axes of the last cell shown, from wall to wall
+        ([x, y] in µm, major then minor, see plant_tools.cell_geometry) to
+        draw on the map of the window, None if its ROI changed."""
+        walls = self.cell_walls
+        if walls is None or walls["file"] != data.unique_id or \
+                walls["roi"] not in (data.roi_list or []) or \
+                {(int(i), int(j)) for i, j in walls["roi"].values} != \
+                walls["pixels"]:
+            return None
+        return walls["walls"]
 
     def set_planefit(self, data, roi_index):
         """Apply the planefit with a substrate ROI (None: remove it), then
@@ -1004,8 +1034,15 @@ class RoiManagerWidget(PYAFWidget):
         key = (data.unique_id, self.SB_dome.value(),
                tuple(frozenset(pixels) for pixels in seeds))
         if self.auto_domes is None or self.auto_domes[0] != key:
+            # Smoothing of the curvature in pixels of the map
+            pixel = min(data.scan_size_x / data.nbr_pixels_x,
+                        data.scan_size_y / data.nbr_pixels_y) / 1000.0
+            sigma = max(auto_roi.CURVATURE_SIGMA / pixel,
+                        auto_roi.MIN_SIGMA) if pixel > 0 else \
+                auto_roi.MIN_SIGMA
             self.auto_domes = (key, auto_roi.domes(
-                auto_roi.height(data), self.SB_dome.value() / 100.0, seeds))
+                auto_roi.height(data), self.SB_dome.value() / 100.0, seeds,
+                sigma))
         return self.auto_domes[1]
 
     def set_auto_status(self, text):
@@ -1099,6 +1136,13 @@ class RoiManagerWidget(PYAFWidget):
             if several:
                 end += " (%d marked in several ROIs: left out; with no " \
                     "dome, sort by Regions)" % several
+            # The steps of the z motor (JPK Smart Mapping) make straight
+            # grooves across the cells
+            state = data.flatten_state()
+            if data.motor_parts is not None and not (state and state[1]):
+                end += ". Steps of the z motor not levelled: straight " \
+                    "boundaries along the lines (Flatten: Level the z " \
+                    "motor steps)"
         elif result["proba"] is not None:
             result["classes"] = auto_roi.classify(
                 result["proba"], result["marks"],
@@ -1219,10 +1263,15 @@ class RoiManagerWidget(PYAFWidget):
             disp = data.roi_list[i].display
             self.TW.cellWidget(i, 2).checkbox.setChecked(disp)
 
-            # Pixels
+            # Pixels (in the region of the map: not the ones of a smart
+            # shape which were not scanned)
+            inside = data.inside_region()
+            nbr_pixels = len(data.roi_list[i].values) if inside is None \
+                else sum(1 for a, b in data.roi_list[i].values
+                         if inside[int(a)][int(b)])
             label = QtWidgets.QLabel()
             label.setFont(widgets_list.widget_main.smallfont)
-            label.setText(str(len(data.roi_list[i].values)))
+            label.setText(str(nbr_pixels))
             self.TW.setCellWidget(i, 3, gui_tools.CenteredCellwidget(label))
 
             # Area
@@ -1231,7 +1280,7 @@ class RoiManagerWidget(PYAFWidget):
             one_area = xsize * ysize
             label = QtWidgets.QLabel()
             label.setFont(widgets_list.widget_main.smallfont)
-            area = len(data.roi_list[i].values) * one_area * 1e-6
+            area = nbr_pixels * one_area * 1e-6
             label.setText("%.4g" % area)
             self.TW.setCellWidget(i, 4, gui_tools.CenteredCellwidget(label))
 

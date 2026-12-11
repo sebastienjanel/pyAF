@@ -40,8 +40,11 @@ from ... import widgets_list
 from ... import shared
 from qtpy import QtCore
 import matplotlib.font_manager as fm
-from matplotlib.collections import PolyCollection, LineCollection
+from matplotlib.collections import PolyCollection, LineCollection, \
+    PathCollection
 from matplotlib.image import AxesImage
+from matplotlib.markers import MarkerStyle
+from matplotlib.transforms import IdentityTransform
 from ...tools.colortables import ColorTables
 from ...tools import misc_tools
 from ...tools import plant_tools
@@ -546,6 +549,10 @@ class PlotMeshGrid(MainPlot):
                     if roi.display and roi.values:
                         color = self.data.roi_color_names[roi.color]
                         self.draw_single_roi(roi.values, color)
+            walls = None if self.plot_type != "meshgrid_roi" or \
+                manager is None else manager.cell_overlay(self.data)
+            if walls is not None:
+                self.draw_cell_axes(walls)
 
         elif mode == "local_add" or mode == "preview_add":
             roi_id = self.data.roi_selected_row
@@ -563,6 +570,24 @@ class PlotMeshGrid(MainPlot):
                     colors.append(self.mesh.to_rgba(value)
                                   if self.mesh is not None else self.color_nan)
             self.draw_single_roi(roi, colors, roi_mask, alpha=1.0)
+
+    def draw_cell_axes(self, walls):
+        """Axes of a cell from wall to wall (ends [x, y] in µm, major then
+        minor, see plant_tools.cell_geometry), the walls as dots."""
+        # µm to the units of the map (pixels of x_size)
+        ends = numpy.array(walls, dtype=float) * 1000.0
+        ends[:, 0] *= self.x_size * self.nbr_pixels_x / self.data.scan_size_x
+        ends[:, 1] *= self.y_size * self.nbr_pixels_y / self.data.scan_size_y
+        segments = [ends[0:2], ends[2:4]]
+        for color, width in (("black", 3.5), ("white", 1.5)):
+            self.add_blit_artist(LineCollection(
+                segments, linewidths=width, colors=color))
+        marker = MarkerStyle("o")
+        self.add_blit_artist(PathCollection(
+            [marker.get_path().transformed(marker.get_transform())],
+            sizes=[30], offsets=ends, offset_transform=self.axes.transData,
+            transform=IdentityTransform(), facecolors="white",
+            edgecolors="black", linewidths=1.0))
 
     def draw_auto_roi(self, overlay):
         """ROI assistance (see RoiManagerWidget.auto_overlay): the pixels of

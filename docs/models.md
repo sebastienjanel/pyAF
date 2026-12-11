@@ -220,8 +220,9 @@ The cell is a thin pressurized shell of wall thickness $t$ (Yamasaki et al. [33]
 
 **Cell geometry**, from the ROI of the cell on the zero-force topography (piezo height before the elasticity):
 
-- Axes: principal axes of the pixels of the ROI. Half-lengths $L$: from the centre to the edge of the ROI along each axis (mean of the two directions).
-- Curvatures: the height of the ROI is fitted with a quadratic surface, and $\kappa_{\text{major}}$, $\kappa_{\text{minor}}$ are its normal curvatures along the axes at each curve (positive for a dome), with
+- The ROI gives the cell, its centre and its axes (principal axes of its pixels). The size and the curvatures are measured on the topography, so that they do not depend on how the ROI is drawn, as long as it covers the top of the cell.
+- Half-lengths $L$: from the centre to the walls along each axis (mean of the two directions). A wall is the bottom of the groove between the cells: the first minimum of the height profile along the axis, after removing the tilt of the cell at its centre, followed by a rise of 20 nm (refined between the pixels by a parabola). Where no groove is found (edge of the map, isolated cell), the edge of the ROI is used. The axes are drawn from wall to wall on the map of the ROI manager.
+- Curvatures: the height of the centre of the cell (pixels of the map in the ellipse of 0.7 $L$ around the centre, not only those of the ROI, without the flanks of the grooves) is fitted with a quadratic surface, and $\kappa_{\text{major}}$, $\kappa_{\text{minor}}$ are its normal curvatures along the axes at each curve (positive for a dome), with
 $$\kappa_M = \frac{\kappa_{\text{major}} + \kappa_{\text{minor}}}{2}, \qquad \kappa_G = \kappa_{\text{major}}\kappa_{\text{minor}}$$
 - Structural factor (Yamasaki [33], eq. 15), $f = 1$ for a sphere, $3/4$ for a cylinder, with $r = \kappa_G/\kappa_M^2$:
 $$f = \frac{2 + \left(\sqrt{1-r} - 1\right)/r}{\sqrt{1-r} + 1}$$
@@ -252,7 +253,7 @@ $s_{pq}$ is the slope of the surface (mean of the height differences on each sid
 
 **Planefit**: the plane fitted on a substrate ROI is subtracted from the height maps.
 
-**ROI assistance**: the pixels of a map sorted into the ROIs from a few pixels marked in each ROI (as ilastik). Each pixel is described by the computed maps (height, elasticity...), centered on their median and divided by their MAD (log of the moduli), smoothed at 1, 2 and 4 pixels, with their gradient and local spread. A random forest [36] (50 trees) gives each pixel a probability for each ROI; the pixels below the confidence threshold, or in groups smaller than the minimum size, are left in no ROI. *Dome* mode (cells that look alike, plant tissue): the height is cut into domes by a watershed from its maxima (grey reconstruction, one region per dome, boundaries in the grooves), and each ROI takes the whole domes its marks touch.
+**ROI assistance**: the pixels of a map sorted into the ROIs from a few pixels marked in each ROI (as ilastik). Each pixel is described by the computed maps (height, elasticity...), centered on their median and divided by their MAD (log of the moduli), smoothed at 1, 2 and 4 pixels, with their gradient and local spread. A random forest [36] (50 trees) gives each pixel a probability for each ROI; the pixels below the confidence threshold, or in groups smaller than the minimum size, are left in no ROI. *Dome* mode (cells that look alike, plant tissue): the map is cut on the convexity of the height, minus its Laplacian smoothed over 2 µm (at least 1.5 pixels): positive on the cells, negative in the grooves, 0 on a flat or tilted substrate, whatever the tilt of the sample or the curvature of the organ (on the side of a hypocotyl the cells have no top in the height). A watershed from the maxima of the convexity (grey reconstruction, one region per dome, boundaries in the grooves) gives the domes, and each ROI takes the whole domes its marks touch; the flat substrate is not taken with a cell. The steps of the z motor (JPK Smart Mapping) should be levelled first (Flatten), else they make straight grooves along the lines.
 
 ## 15. Statistics
 

@@ -584,6 +584,32 @@ class PlantCells(unittest.TestCase):
         for name in ("L_major", "L_minor"):
             self.assertAlmostEqual(geometry[name], roi_radius, delta=0.75)
 
+    def test_geometry_does_not_depend_on_the_roi(self):
+        # Cells: caps of spheres of radius 40 um every 30 um (grooves at
+        # 15 um from the centres), tilted sample, pixels of 1 um. ROIs of
+        # radius 5 to 18 um around a cell: walls at 15 um, curvatures 1 / R
+        radius, spacing, n = 40.0, 30.0, 90
+        x, y = grids(n, n)
+        px, py = x + 0.5, y + 0.5
+        heights = numpy.full((n, n), -numpy.inf)
+        for cx in numpy.arange(15.0, n, spacing):
+            for cy in numpy.arange(15.0, n, spacing):
+                r2 = (px - cx) ** 2 + (py - cy) ** 2
+                heights = numpy.maximum(heights, numpy.sqrt(
+                    numpy.maximum(radius ** 2 - r2, 0)))
+        heights = (heights + 0.05 * px) * 1000.0
+        cell = FakeFile(heights)
+        cell.scan_size_x = cell.scan_size_y = n * 1000.0
+        r2 = (px - 45) ** 2 + (py - 45) ** 2
+        for roi_radius in (5.0, 10.0, 18.0):
+            pixels = numpy.argwhere(r2 <= roi_radius ** 2)
+            geometry = plant_tools.cell_geometry(cell, pixels.tolist())
+            self.assertEqual(geometry["walls_found"], 4)
+            for name in ("L_major", "L_minor"):
+                self.assertAlmostEqual(geometry[name], 15.0, delta=0.5)
+            centre = geometry["points"][0]
+            self.assertAlmostEqual(centre["kM"] * radius, 1.0, delta=0.05)
+
 
 class NanosurfFiles(unittest.TestCase):
     """Nanosurf force maps (.nhf): conversion of the raw values and check
@@ -897,11 +923,35 @@ class AutoRoi(unittest.TestCase):
         self.assertEqual(result[30, 30], 0)
         self.assertEqual(result[28, 33], -1)
 
+    def test_cells_of_a_tilted_tissue(self):
+        """The same cells on a sample tilted more than the sides of the
+        domes: the cells down the slope have no top in the heights, and the
+        slope is most of the range of the heights."""
+        x, y = grids(60, 60)
+        centers = [(10 + 20 * a, 10 + 20 * b) for a in range(3)
+                   for b in range(3)]
+        nearest = numpy.argmin([(x - cx) ** 2 + (y - cy) ** 2
+                                for cx, cy in centers], axis=0)
+        height = numpy.zeros((60, 60))
+        for index, (cx, cy) in enumerate(centers):
+            dome = 3000 * numpy.clip(
+                1 - ((x - cx) ** 2 + (y - cy) ** 2) / 16.0 ** 2, 0, None)
+            height = numpy.where(nearest == index, dome, height)
+        for organ in (0.0, -8.0):
+            # Tilted, and on a curved organ (hypocotyl): the cells on its
+            # sides have no top in the heights
+            tilted = height + 400.0 * x + 150.0 * y + organ * (x - 30) ** 2
+            dome_labels, number = auto_roi.domes(tilted, 0.1)
+            self.assertEqual(number, 9)
+            for index in range(9):
+                cell = dome_labels[nearest == index]
+                self.assertGreater(numpy.mean(
+                    cell == numpy.bincount(cell).argmax()), 0.9)
+
     def test_erased_substrate(self):
         """Cell on a flat substrate, a shallow groove between them: the
-        substrate is no dome (too low above the groove), it is flooded from
-        the cell; erased from the ROI with one stroke, it is flooded from
-        the stroke up to the groove."""
+        substrate is not convex, it is not taken with the cell; erased from
+        the ROI with one stroke, it stays out of it, the cell whole."""
         x, y = grids(50, 40)
         height = 300.0 + 2000.0 * numpy.clip(
             1 - ((x - 15) ** 2 + (y - 20) ** 2) / 12.0 ** 2, 0, None)
@@ -911,12 +961,12 @@ class AutoRoi(unittest.TestCase):
                                        [{(i, 20) for i in range(12, 18)}])
         dome_labels, number = auto_roi.domes(height, 0.05)
         result = auto_roi.dome_classes(dome_labels, labels)[0]
-        # The substrate is taken with the cell
-        self.assertTrue((result[x > 32] == 0).all())
+        self.assertTrue((result[cell] == 0).all())
+        self.assertTrue((result[x > 32] == -1).all())
         stroke = {(45, j) for j in range(10, 30)}
         dome_labels, number = auto_roi.domes(height, 0.05, [stroke])
         result = auto_roi.dome_classes(dome_labels, labels,
-                                banned={0: {number + 1}})[0]
+                                       banned={0: {number + 1}})[0]
         self.assertTrue((result[x > 32] == -1).all())
         self.assertTrue((result[cell] == 0).all())
 

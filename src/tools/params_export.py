@@ -296,7 +296,9 @@ def plant(data):
     values = {"apparent_stiffness": plant_tools.STIFFNESS_METHODS[method],
               "wall_thickness_nm": data.used_plant_wall_thickness,
               "poisson_ratio": data.used_poisson_ratio,
-              "cell_geometry": "ROIs of the maps (quadratic surface)"}
+              "cell_geometry": "ROIs of the maps (walls at the grooves of "
+              "the topography, quadratic surface on the centre of the "
+              "cells)"}
     if method == 0:
         values["smoothing_pct_of_indentation"] = data.used_plant_smoothing
     else:

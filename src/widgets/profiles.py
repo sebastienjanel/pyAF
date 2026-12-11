@@ -311,8 +311,8 @@ class ProfileWidget(PYAFWidget):
 
 def map_values(data):
     """Values of the map displayed in the results tab ([x][y], in the units
-    of its color bar, nan without value) and its label. Heights of the
-    topography if there is no map."""
+    of its color bar, nan without value and outside of the region of the
+    map) and its label. Heights of the topography if there is no map."""
     from .. import widgets_list
     canvas = None
     if widgets_list.widget_results is not None:
@@ -324,5 +324,12 @@ def map_values(data):
             getattr(canvas, "colorbarlabel", None):
         values = numpy.ma.filled(numpy.ma.asarray(temp, dtype=float),
                                  numpy.nan) * canvas.factor
-        return values, canvas.colorbarlabel
-    return planefit.topo_map(data), "Zero-force topography [nm]"
+        label = canvas.colorbarlabel
+    else:
+        values = planefit.topo_map(data)
+        label = "Zero-force topography [nm]"
+    # Smart shapes: the pixels not scanned are at the bottom of the heights
+    inside = data.inside_region()
+    if inside is not None and numpy.shape(values) == numpy.shape(inside):
+        values = numpy.where(inside, values, numpy.nan)
+    return values, label

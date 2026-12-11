@@ -46,9 +46,11 @@ the same positions). A sample moved by hand can not be detected.
 
 Cell geometry (Yamasaki et al. 2025, Planta 261:131; Beauzamy et al. 2015,
 Biophys J 108:2448): the axes of the cell are the principal axes of its ROI,
-and the half-lengths L are the distances from the centre to the edge of the
-ROI along these axes (Yamasaki Fig. 2b). The height of the ROI is fitted with
-a quadratic surface z = a x² + b y² + c xy + d x + e y + g, and the curvatures
+and the half-lengths L are the distances from the centre to the walls along
+these axes (Yamasaki Fig. 2b), at the bottoms of the grooves of the
+topography. The height of the centre of the cell (ellipse of FIT_FRACTION of
+the half-lengths) is fitted with a quadratic surface
+z = a x² + b y² + c xy + d x + e y + g, and the curvatures
 along the axes, at a point, are the normal curvatures of this surface
 (positive for a dome). The mean and Gaussian curvatures are
 kM = (k_major + k_minor) / 2 and kG = k_major k_minor (Yamasaki Eq. 13-14),
@@ -236,34 +238,121 @@ def structural_factor(kappa_m, kappa_g):
     return (2.0 + (root - 1.0) / ratio) / (root + 1.0)
 
 
+# Search of the walls of a cell along its axes: up to this number of times
+# the largest distance from the centre to the edge of the ROI, and the rise
+# of the height after the bottom of the groove [µm]
+WALL_SEARCH = 4.0
+WALL_RISE = 0.02
+# Part of the cell where its surface is fitted: ellipse of this fraction of
+# the half-lengths
+FIT_FRACTION = 0.7
+
+
+def find_wall(heights, sizes, centre, direction, edge, tilt, search):
+    """Distance [µm] from the centre to the wall of the cell along a
+    direction (unit): first bottom of the height profile (minus the tilt of
+    the surface at the centre), beyond 30 % of the distance to the edge of
+    the ROI (edge) and up to search [µm], followed by a rise of WALL_RISE.
+    heights in µm, sizes of the pixels [µm]. None without groove (edge of
+    the map, or a cell without neighbours)."""
+    from scipy import ndimage
+    size_x, size_y = sizes
+    step = min(size_x, size_y) / 4.0
+    distances = numpy.arange(0.0, search, step)
+    points = centre[None, :] + distances[:, None] * direction[None, :]
+    inside = (points[:, 0] >= 0) & (points[:, 1] >= 0) & \
+        (points[:, 0] <= heights.shape[0] * size_x) & \
+        (points[:, 1] <= heights.shape[1] * size_y)
+    # Stop at the edge of the map
+    last = len(inside) if inside.all() else int(numpy.argmin(inside))
+    distances, points = distances[:last], points[:last]
+    if len(distances) < 3:
+        return None
+    profile = ndimage.map_coordinates(
+        heights, [points[:, 0] / size_x - 0.5, points[:, 1] / size_y - 0.5],
+        order=1, mode="nearest") - (tilt @ direction) * distances
+    # Stop at the first pixel without height (outside of the region of the
+    # map), as at the edge of the map
+    valid = numpy.isfinite(profile)
+    if not valid.all():
+        last = int(numpy.argmin(valid))
+        distances, profile, valid = distances[:last], profile[:last], \
+            valid[:last]
+        if len(distances) < 3:
+            return None
+    for k in range(1, len(profile) - 1):
+        if distances[k] < 0.3 * edge or not valid[k]:
+            continue
+        if profile[k] > profile[k - 1] or profile[k] > profile[k + 1]:
+            continue
+        after = profile[k + 1:][valid[k + 1:]]
+        if not len(after) or after.max() - profile[k] < WALL_RISE:
+            continue
+        # The bottom: lowest point before the profile rises again
+        rise = numpy.nonzero(profile[k:] >= profile[k] + WALL_RISE)[0]
+        segment = profile[k:k + rise[0]] if len(rise) else profile[k:]
+        index = k + int(numpy.nanargmin(segment))
+        # Parabola through the three points around the bottom
+        if 0 < index < len(profile) - 1:
+            low, mid, high = profile[index - 1:index + 2]
+            curvature = low - 2 * mid + high
+            if curvature > 0:
+                return float(distances[index] +
+                             step * (low - high) / (2 * curvature))
+        return float(distances[index])
+    return None
+
+
+def fit_surface(x, y, z, centre):
+    """Quadratic surface z = a dx² + b dy² + c dx dy + d dx + e dy + g
+    around the centre (least squares): (coefficients, RMS in units of z)."""
+    dx, dy = x - centre[0], y - centre[1]
+    matrix = numpy.column_stack([dx ** 2, dy ** 2, dx * dy, dx, dy,
+                                 numpy.ones_like(dx)])
+    coeffs, *_ = numpy.linalg.lstsq(matrix, z, rcond=None)
+    rms = float(numpy.sqrt(numpy.mean((matrix @ coeffs - z) ** 2)))
+    return coeffs, rms
+
+
 def cell_geometry(data, pixels, points=None):
     """Geometry of a cell from the pixels [[i, j], ...] of its ROI.
+
+    The ROI gives the cell (centre and axes); its size is measured on the
+    topography, so that it does not depend on how the ROI is drawn: the
+    walls are the bottoms of the grooves along the axes (see find_wall; the
+    edge of the ROI where none is found), and the surface is fitted on the
+    pixels of the map in the ellipse of FIT_FRACTION of the half-lengths.
 
     points: positions [[x, y], ...] (nm, as on the plots) where the
     curvatures are computed, after the centre of the ROI.
 
     Returns a dict (lengths in µm, curvatures in 1/µm): pixels, area,
     centre, angle (of the major axis, degrees from x), L_major, L_minor
-    (half-lengths), rms (of the fit, nm), heights (name of the map), and
-    points: for each point, x, y, k_major, k_minor, kM, kG, f, k1, k2
-    (principal curvatures), dome (both principal curvatures positive). None
-    if there are less than 6 pixels."""
+    (half-lengths), walls (positions [x, y] of the 4 ends of the axes, major
+    then minor), walls_found (number of walls found in the topography, of
+    4), fitted (number of pixels of the fit), rms (of the fit, nm), heights
+    (name of the map), and points: for each point, x, y, k_major, k_minor,
+    kM, kG, f, k1, k2 (principal curvatures), dome (both principal
+    curvatures positive). None if there are less than 6 pixels."""
     pixels = numpy.array(pixels, dtype=int).reshape(-1, 2)
     if len(pixels) < 6:
         return None
     heights, name = map_heights(data)
+    heights = numpy.asarray(heights, dtype=float) / 1000.0
     size_x = data.scan_size_x / data.nbr_pixels_x / 1000.0
     size_y = data.scan_size_y / data.nbr_pixels_y / 1000.0
+    usable = numpy.isfinite(heights)
+    inside = data.inside_region()
+    if inside is not None:
+        usable &= inside
+    # Pixels outside of the region (smart shapes: at 0) are no grooves
+    heights = numpy.where(usable, heights, numpy.nan)
 
     # Centres of the pixels [µm]
-    x = (pixels[:, 0] + 0.5) * size_x
-    y = (pixels[:, 1] + 0.5) * size_y
-    z = heights[pixels[:, 0], pixels[:, 1]] / 1000.0
-    inside = data.inside_region()
-    used = numpy.isfinite(z)
-    if inside is not None:
-        used &= inside[pixels[:, 0], pixels[:, 1]]
-    x, y, z = x[used], y[used], z[used]
+    used = usable[pixels[:, 0], pixels[:, 1]]
+    x = (pixels[used, 0] + 0.5) * size_x
+    y = (pixels[used, 1] + 0.5) * size_y
+    z = heights[pixels[used, 0], pixels[used, 1]]
     if len(x) < 6:
         return None
     centre = numpy.array([x.mean(), y.mean()])
@@ -276,34 +365,58 @@ def cell_geometry(data, pixels, points=None):
         major = -major
     minor = numpy.array([-major[1], major[0]])
 
-    # Half-lengths: from the centre to the edge of the ROI, mean of the two
-    # directions
+    # Distances from the centre to the edge of the ROI
     roi = numpy.zeros((data.nbr_pixels_x, data.nbr_pixels_y), bool)
     roi[pixels[:, 0], pixels[:, 1]] = True
     step = min(size_x, size_y) / 4.0
 
-    def half_length(direction):
-        lengths = []
-        for sign in (1, -1):
-            distance = 0.0
-            while True:
-                point = centre + sign * (distance + step) * direction
-                i = int(math.floor(point[0] / size_x))
-                j = int(math.floor(point[1] / size_y))
-                if not (0 <= i < roi.shape[0] and 0 <= j < roi.shape[1]) \
-                        or not roi[i, j]:
-                    break
-                distance += step
-            lengths.append(distance + step / 2.0)
-        return sum(lengths) / 2.0
+    def roi_edge(direction):
+        distance = 0.0
+        while True:
+            point = centre + (distance + step) * direction
+            i = int(math.floor(point[0] / size_x))
+            j = int(math.floor(point[1] / size_y))
+            if not (0 <= i < roi.shape[0] and 0 <= j < roi.shape[1]) \
+                    or not roi[i, j]:
+                break
+            distance += step
+        return distance + step / 2.0
 
-    # Quadratic surface, in µm, around the centre
-    dx, dy = x - centre[0], y - centre[1]
-    matrix = numpy.column_stack([dx ** 2, dy ** 2, dx * dy, dx, dy,
-                                 numpy.ones_like(dx)])
-    coeffs, *_ = numpy.linalg.lstsq(matrix, z, rcond=None)
+    # Half-lengths: from the centre to the walls, mean of the two directions
+    # (tilt of the sample: slope of the surface of the ROI at the centre)
+    # (searched up to WALL_SEARCH times the largest distance to the edge of
+    # the ROI: the first groove is the wall, also with a narrow ROI)
+    tilt = fit_surface(x, y, z, centre)[0][3:5]
+    directions = [major, -major, minor, -minor]
+    edges = [roi_edge(direction) for direction in directions]
+    search = WALL_SEARCH * max(edges)
+    half_lengths, walls, found = [], [], 0
+    for axis in (0, 2):
+        lengths = []
+        for direction, edge in zip(directions[axis:axis + 2],
+                                   edges[axis:axis + 2]):
+            wall = find_wall(heights, (size_x, size_y), centre, direction,
+                             edge, tilt, search)
+            found += wall is not None
+            lengths.append(edge if wall is None else wall)
+            walls.append((centre + lengths[-1] * direction).tolist())
+        half_lengths.append(sum(lengths) / 2.0)
+
+    # Quadratic surface, in µm, on the centre of the cell (pixels of the
+    # map in the ellipse), the ROI if too few pixels
+    grid_i, grid_j = numpy.nonzero(usable)
+    gx, gy = (grid_i + 0.5) * size_x, (grid_j + 0.5) * size_y
+    along = (gx - centre[0]) * major[0] + (gy - centre[1]) * major[1]
+    across = (gx - centre[0]) * minor[0] + (gy - centre[1]) * minor[1]
+    central = (along / (FIT_FRACTION * half_lengths[0])) ** 2 + \
+        (across / (FIT_FRACTION * half_lengths[1])) ** 2 <= 1.0
+    if central.sum() >= 6:
+        x_fit, y_fit = gx[central], gy[central]
+        z_fit = heights[grid_i[central], grid_j[central]]
+    else:
+        x_fit, y_fit, z_fit = x, y, z
+    coeffs, rms = fit_surface(x_fit, y_fit, z_fit, centre)
     a, b, c, d, e, _ = coeffs
-    rms = float(numpy.sqrt(numpy.mean((matrix @ coeffs - z) ** 2))) * 1000.0
     hessian = numpy.array([[2 * a, c], [c, 2 * b]])
 
     points = [[centre[0] * 1000.0, centre[1] * 1000.0]] + list(points or [])
@@ -340,11 +453,13 @@ def cell_geometry(data, pixels, points=None):
             "dome": bool(k1 > 0 and k2 > 0)})
 
     return {"pixels": int(len(x)),
-            "area": float(len(pixels) * size_x * size_y),
+            "area": float(len(x) * size_x * size_y),
             "centre": [float(centre[0]), float(centre[1])],
             "angle": float(math.degrees(math.atan2(major[1], major[0]))),
-            "L_major": half_length(major), "L_minor": half_length(minor),
-            "rms": rms, "heights": name, "points": results}
+            "L_major": half_lengths[0], "L_minor": half_lengths[1],
+            "walls": walls, "walls_found": found,
+            "fitted": int(len(x_fit)), "rms": rms * 1000.0,
+            "heights": name, "points": results}
 
 
 # Apparent stiffness of the cell (slope of the force vs the indentation at

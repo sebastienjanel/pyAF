@@ -43,8 +43,9 @@ the forest, they do not block the sorting.
 
 Cells that look alike (plant tissue) are not told apart by the forest: they
 are sorted by the domes of the height instead (watershed: one region per
-dome, the boundaries in the grooves between them), and each ROI takes the
-whole domes its marks touch."""
+dome, the boundaries in the grooves between them, on the convexity of the
+height: whatever the tilt of the sample or the curvature of the organ),
+and each ROI takes the whole domes its marks touch."""
 
 import heapq
 
@@ -128,9 +129,14 @@ def features(data):
     maps computed for it."""
     shape = (data.nbr_pixels_x, data.nbr_pixels_y)
     channels = []
+    inside = data.inside_region()
     for map_type in map_values.available_maps(data):
-        values = normalized(map_values.values(data, map_type),
-                            map_type in LOG_MAPS)
+        values = map_values.values(data, map_type)
+        if inside is not None and values.shape == shape:
+            # Smart shapes: the pixels not scanned (heights at 0) would
+            # shift the medians and make edges in the smoothed values
+            values = numpy.where(inside, values, numpy.nan)
+        values = normalized(values, map_type in LOG_MAPS)
         if values is not None and values.shape == shape:
             channels.extend(channel_features(values))
     if not channels:
@@ -204,9 +210,16 @@ def classify(proba, labels, threshold, min_size):
 
 def height(data):
     """Height of the domes [nm]: zero-force topography once computed, else
-    piezo height (with the planefit), nan without value."""
-    return map_values.values(
+    piezo height (with the planefit), nan without value and outside of the
+    region of the map (smart shapes: the pixels not scanned are at 0, they
+    would be the bottom of the domes and of the tilt)."""
+    values = map_values.values(
         data, "topo" if data.stiffness_calculated else "piezo")
+    inside = data.inside_region()
+    if inside is not None:
+        values = numpy.where(numpy.asarray(inside, dtype=bool), values,
+                             numpy.nan)
+    return values
 
 
 def reconstruction(seed, mask):
@@ -220,24 +233,51 @@ def reconstruction(seed, mask):
         result = grown
 
 
-def domes(values, min_height, seeds=()):
-    """Domes of a height map: array [x][y], number of the dome of each pixel
-    (from 1), and the number of domes. The tops of the domes higher than
-    min_height (fraction of the range of the heights) above the grooves
-    around them are flooded downhill (watershed): the boundaries are in the
-    grooves. Lower domes (noise) belong to their neighbors. Each set of
-    pixels of seeds is flooded too, as the region number (number of domes +
-    1 + its index): a region without top (flat substrate) stops at the
-    grooves around it."""
-    z = smoothed(numpy.array(values, dtype=float), SCALES[0])
-    finite = numpy.isfinite(z)
+# Smoothing of the heights for their curvature [µm], and at least [pixels]
+# (the curvature amplifies the noise)
+CURVATURE_SIGMA = 2.0
+MIN_SIGMA = 1.5
+
+
+def convexity(values, sigma):
+    """Convexity of a height map: minus its Laplacian, smoothed over sigma
+    pixels (Laplacian of Gaussian), positive on the cells (domes),
+    negative in the grooves, 0 on a flat or tilted substrate, whatever the
+    tilt of the sample or the curvature of the organ (on the scale of the
+    cells). The pixels without value take the value of the nearest pixel
+    with one (no edge at the border of a smart shape), and are nan."""
+    values = numpy.array(values, dtype=float)
+    finite = numpy.isfinite(values)
     if not finite.any():
         raise AutoRoiError("No height for this file.")
+    if not finite.all():
+        nearest = ndimage.distance_transform_edt(
+            ~finite, return_distances=False, return_indices=True)
+        values = values[tuple(nearest)]
+    result = -ndimage.gaussian_laplace(values, sigma, mode="nearest")
+    result[~finite] = numpy.nan
+    return result
+
+
+def domes(values, min_height, seeds=(), sigma=MIN_SIGMA):
+    """Domes of a height map: array [x][y], number of the dome of each pixel
+    (from 1), and the number of domes. On the convexity of the heights (see
+    convexity, smoothed over sigma pixels: the cells are convex, the
+    grooves concave, also on a tilted sample or a curved organ, where the
+    cells down the slope have no top in the heights), the regions more
+    convex than min_height (fraction of the range of the convexity) than
+    the grooves around them are flooded downhill (watershed): the
+    boundaries are in the grooves. Less convex regions (noise) belong to
+    their neighbors. Each set of pixels of seeds is flooded too, as the
+    region number (number of domes + 1 + its index): a region without top
+    (flat substrate) stops at the grooves around it."""
+    z = convexity(values, sigma)
+    finite = numpy.isfinite(z)
     z = numpy.where(finite, z, z[finite].min())
     depth = max(min_height * (z.max() - z.min()), 1e-12)
     # Tops: where the domes are at least depth high (h-maxima)
     dome = z - reconstruction(z - depth, z)
-    tops, number = ndimage.label(dome >= depth * (1 - 1e-9))
+    tops, number = ndimage.label((dome >= depth * (1 - 1e-9)) & finite)
     labels = tops.astype(int)
     nbr_x, nbr_y = z.shape
     for index, pixels in enumerate(seeds):
