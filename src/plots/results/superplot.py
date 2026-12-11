@@ -35,7 +35,7 @@ import numpy
 
 from .plot_results import PlotResults
 from .single import set_white_background, quasirandom_offsets, \
-    violin_density
+    violin_density, far_range, mark_outside
 from ... import experiment
 from ... import shared
 from ...gui_styles import theme_handler
@@ -99,13 +99,19 @@ class PlotSuperPlot(PlotResults):
         ink = "0.9" if dark else "black"
 
         # All the curves in the background
+        y_range = None
         if opts["curves"]:
             curves = [c["curves"][c["curves"] > 0] if log else c["curves"]
                       for c in conditions]
             # Same density as the violins of the Plots tab (bandwidth and
             # limits of its options), each of width 0.8
             violin = experiment.get_violin_options(shared.exp)
-            for i, values in enumerate(curves):
+            # Linear scale: without the curves far from the others (failed
+            # fits), as the violins of the Plots tab
+            y_range = None if log else far_range(curves)
+            drawn = curves if y_range is None else [
+                v[(v >= y_range[0]) & (v <= y_range[1])] for v in curves]
+            for i, values in enumerate(drawn):
                 outline = violin_density(
                     values, violin["bw_adjust"],
                     0 if violin["cut"] else 2, log)
@@ -176,6 +182,9 @@ class PlotSuperPlot(PlotResults):
                         if c["id"] == opts["control"]), None)
         if log:
             ax.set_yscale("log")
+        elif opts["curves"] and y_range is not None:
+            ax.set_ylim(*y_range)
+            mark_outside(ax, curves, *y_range)
         bottom, top = ax.get_ylim()
         if opts["control"] == superplot_tools.ALL_PAIRS:
             # All pairs: brackets above the significant pairs, the shortest

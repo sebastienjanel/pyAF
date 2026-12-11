@@ -130,6 +130,16 @@ class PlotSingleResults(PlotResults):
         if log_scale:
             # No log of the values <= 0
             values = [v[v > 0] for v in values]
+        # Linear scale with an automatic Y range: the violins and the points
+        # of the values in the range when some values are far from the
+        # others (see far_range); the boxes of all the values
+        all_values = values
+        y_range = None
+        if not log_scale and opts["y_mode"] != "manual":
+            y_range = far_range(values)
+        if y_range is not None:
+            values = [v[(v >= y_range[0]) & (v <= y_range[1])]
+                      for v in values]
 
         frame = pandas.DataFrame({
             "file": numpy.repeat(labels, [len(v) for v in values]),
@@ -145,7 +155,8 @@ class PlotSingleResults(PlotResults):
         seaborn.violinplot(
             data=frame, x="file", y="value", hue="file", order=labels,
             hue_order=labels, palette=self.colors, legend=False,
-            inner=inner, bw_adjust=opts["bw_adjust"],
+            inner=inner, bw_method=robust_bandwidth,
+            bw_adjust=opts["bw_adjust"],
             cut=0 if opts["cut"] else 2, density_norm=density_norm,
             # Each file is a hue: normalize all the violins together, else
             # "area" and "count" would be the same as "width"
@@ -153,7 +164,7 @@ class PlotSingleResults(PlotResults):
             log_scale=log_scale, linewidth=1, ax=ax)
 
         if opts["inner"] in ("Box", "Notched box"):
-            self.plot_boxes(ax, values, opts["inner"] == "Notched box")
+            self.plot_boxes(ax, all_values, opts["inner"] == "Notched box")
 
         # Individual values on top of the violins
         points = opts["points"]
@@ -183,6 +194,9 @@ class PlotSingleResults(PlotResults):
 
         if opts["y_mode"] == "manual":
             ax.set_ylim(opts["y_min"], opts["y_max"])
+        elif y_range is not None:
+            ax.set_ylim(*y_range)
+            mark_outside(ax, all_values, *y_range)
 
         # Labels (seaborn sets the names of the columns)
         ax.set_ylabel(self.ylabel or "", fontproperties=self.font)
@@ -346,6 +360,53 @@ class PlotSingleResults(PlotResults):
                    whiskerprops=line)
 
 
+def far_range(values):
+    """Automatic y range of the violins on a linear scale when some values
+    are far from the others (beyond 3 IQR of the quartiles, e.g. failed
+    fits): from the 0.5th to the 99.5th percentile of the violins (and their
+    whiskers), with a margin; else the values of the violins would be
+    flattened at the bottom of the plot. Returns (bottom, top), None
+    without far values."""
+    lows, highs = [], []
+    far = False
+    for v in values:
+        v = numpy.asarray(v, dtype=float)
+        if len(v) == 0:
+            continue
+        q1, q3 = numpy.percentile(v, [25, 75])
+        iqr = q3 - q1
+        if v.min() < q1 - 3 * iqr or v.max() > q3 + 3 * iqr:
+            far = True
+        # The whiskers stay visible (last values within 1.5 IQR)
+        lows.append(min(numpy.percentile(v, 0.5),
+                        v[v >= q1 - 1.5 * iqr].min()))
+        highs.append(max(numpy.percentile(v, 99.5),
+                         v[v <= q3 + 1.5 * iqr].max()))
+    if not far or not lows:
+        return None
+    low, high = min(lows), max(highs)
+    margin = 0.08 * ((high - low) or abs(high) or 1.0)
+    return low - margin, high + margin
+
+
+def mark_outside(ax, values, bottom, top):
+    """Number of the values above or below the y range, written at the top
+    or the bottom of their violin (they are kept in the statistics)."""
+    size = matplotlib.rcParams["xtick.labelsize"]
+    for i, v in enumerate(values):
+        v = numpy.asarray(v, dtype=float)
+        above = int(numpy.sum(v > top))
+        below = int(numpy.sum(v < bottom))
+        if above:
+            ax.annotate("\u25b2 " + str(above), (i, top), xytext=(0, -2),
+                        textcoords="offset points", ha="center", va="top",
+                        fontsize=size)
+        if below:
+            ax.annotate("\u25bc " + str(below), (i, bottom), xytext=(0, 2),
+                        textcoords="offset points", ha="center",
+                        va="bottom", fontsize=size)
+
+
 def set_white_background(fig, ax):
     """White background and black axes and texts (for the publications),
     whatever the theme."""
@@ -363,11 +424,29 @@ def set_white_background(fig, ax):
         text.set_color("black")
 
 
+def robust_bandwidth(kde):
+    """Bandwidth factor of the violins (bw_method of scipy's gaussian_kde,
+    which multiplies it by the standard deviation of the values): Scott's
+    rule n^(-1/5), with the spread min(standard deviation, IQR / 1.349)
+    instead of the standard deviation (Silverman 1986). The same for normal
+    values (IQR / 1.349 = standard deviation); a few aberrant values (failed
+    fits) no longer inflate the bandwidth, which made the violins flat and
+    much wider than their box."""
+    x = kde.dataset.ravel()
+    factor = x.size ** -0.2
+    sd = numpy.std(x, ddof=1)
+    q1, q3 = numpy.percentile(x, [25, 75])
+    spread = (q3 - q1) / 1.349
+    if sd > 0 and 0 < spread < sd:
+        factor *= spread / sd
+    return factor
+
+
 def violin_density(values, bw_adjust=1.0, cut=2.0, log_scale=False,
                    gridsize=100):
     """Outline of a violin, as seaborn.violinplot draws it: Gaussian kernel
-    density, bandwidth of Scott's rule (scipy: standard deviation of the
-    values x n^(-1/5)) multiplied by bw_adjust, from cut bandwidths below the
+    density, bandwidth of robust_bandwidth multiplied by bw_adjust, from cut
+    bandwidths below the
     smallest value to cut bandwidths above the largest one; on the log10 of
     the values for a log scale. Returns the values (grid) and the density,
     or None if there are fewer than two different values."""
@@ -377,7 +456,7 @@ def violin_density(values, bw_adjust=1.0, cut=2.0, log_scale=False,
         x = numpy.log10(x[x > 0])
     if len(x) < 2 or numpy.ptp(x) == 0:
         return None
-    kde = stats.gaussian_kde(x)
+    kde = stats.gaussian_kde(x, bw_method=robust_bandwidth)
     kde.set_bandwidth(kde.factor * bw_adjust)
     bandwidth = numpy.sqrt(kde.covariance.squeeze())
     grid = numpy.linspace(x.min() - cut * bandwidth,
@@ -399,7 +478,7 @@ def quasirandom_offsets(values, bw_adjust, density_norm, log_scale):
         if len(x) < 2 or numpy.ptp(x) == 0:
             densities.append(numpy.ones(len(x)))
             continue
-        kde = stats.gaussian_kde(x)
+        kde = stats.gaussian_kde(x, bw_method=robust_bandwidth)
         kde.set_bandwidth(kde.factor * bw_adjust)
         # Density on a grid, interpolated at the values (fast)
         grid = numpy.linspace(x.min(), x.max(), 256)

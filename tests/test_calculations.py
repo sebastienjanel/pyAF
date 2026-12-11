@@ -963,13 +963,15 @@ class ViolinDensity(unittest.TestCase):
 
     def test_same_as_seaborn(self):
         from seaborn._statistics import KDE
-        from src.plots.results.single import violin_density
+        from src.plots.results.single import violin_density, \
+            robust_bandwidth
         values = numpy.random.default_rng(3).lognormal(1.0, 0.6, 300)
         for bw_adjust, cut, log in ((1.0, 2, False), (0.5, 0, False),
                                     (2.0, 2, True), (1.0, 0, True)):
             grid, density = violin_density(values, bw_adjust, cut, log)
             x = numpy.log10(values) if log else values
-            kde = KDE(bw_method="scott", bw_adjust=bw_adjust, cut=cut,
+            kde = KDE(bw_method=robust_bandwidth, bw_adjust=bw_adjust,
+                      cut=cut,
                       gridsize=100)
             expected, support = kde(x)
             if log:
@@ -980,6 +982,47 @@ class ViolinDensity(unittest.TestCase):
         grid, _ = violin_density(values, cut=0)
         self.assertAlmostEqual(grid[0], values.min())
         self.assertAlmostEqual(grid[-1], values.max())
+
+    def test_robust_bandwidth(self):
+        from scipy import stats
+        from src.plots.results.single import robust_bandwidth
+        rng = numpy.random.default_rng(5)
+        values = rng.normal(5.0, 1.0, 5000)
+        # Normal values: Scott's rule
+        self.assertAlmostEqual(
+            robust_bandwidth(stats.gaussian_kde(values)),
+            len(values) ** -0.2, delta=0.05 * len(values) ** -0.2)
+        # A few failed fits: the bandwidth of the normal values
+        spoiled = numpy.r_[values, [1e7, 1e4]]
+        kde = stats.gaussian_kde(spoiled, bw_method=robust_bandwidth)
+        bandwidth = numpy.sqrt(kde.covariance.squeeze())
+        self.assertLess(bandwidth, 0.3)
+        scott = numpy.sqrt(stats.gaussian_kde(spoiled).covariance.squeeze())
+        self.assertGreater(scott, 1e4)
+
+    def test_y_range(self):
+        import matplotlib
+        matplotlib.use("Agg")
+        from matplotlib import pyplot
+        from src.plots.results.single import far_range, mark_outside
+        rng = numpy.random.default_rng(6)
+        normal = rng.normal(5.0, 1.0, 2000)
+        spoiled = numpy.r_[rng.normal(10.0, 2.0, 2000), [1e7, 1e4, -3e3]]
+        # Without far values: automatic range of matplotlib
+        self.assertIsNone(far_range([normal]))
+        # With far values: range of the values, with their whiskers
+        bottom, top = far_range([normal, spoiled])
+        self.assertTrue(0 < bottom < 3 and 15 < top < 25)
+        # Counts of the values outside (the far ones and the last values
+        # of the tails)
+        fig, ax = pyplot.subplots()
+        mark_outside(ax, [normal, spoiled], bottom, top)
+        texts = sorted(t.get_text() for t in ax.texts)
+        self.assertEqual(texts, [
+            "\u25b2 " + str(int(numpy.sum(spoiled > top))),
+            "\u25bc " + str(int(numpy.sum(spoiled < bottom)))])
+        self.assertGreaterEqual(numpy.sum(spoiled > top), 2)
+        pyplot.close(fig)
 
     def test_too_few_values(self):
         from src.plots.results.single import violin_density

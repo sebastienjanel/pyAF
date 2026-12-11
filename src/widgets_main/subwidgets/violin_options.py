@@ -161,7 +161,12 @@ class ViolinOptionsWidget(PYAFWidget):
         self.TG_zeros.setToolTip(ZEROS_TOOLTIP)
 
         self.TG_y_manual = PYAFToggle(self, "y_manual", "Y limits")
-        self.TG_y_manual.setToolTip("Limits of the Y axis (else automatic)")
+        self.TG_y_manual.setToolTip(
+            "Limits of the Y axis (else automatic). Automatic on a linear "
+            "scale: the values far from\nthe others (beyond 3 IQR of the "
+            "quartiles, e.g. failed fits) are left outside, their\nnumber "
+            "written above or below their violin (they are kept in the "
+            "statistics).")
         self.TG_x_manual = PYAFToggle(self, "x_manual", "X limits")
         self.TG_x_manual.setToolTip(
             "Limits of the X axis of the force vs loading rate plot [pN/s] "
