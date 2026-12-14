@@ -1705,6 +1705,8 @@ class ComputeWidget(PYAFWidget):
             for dt in [data] + list(shared.exp.compute_targets()):
                 dt.plant_strain_method = method
             plant.refresh_results()
+            # E, P and the strain of the curve of the tab
+            self.update_MPL("MPL_canvas")
 
         elif name == "stiffness_mode":
             # Fitting or Tomography (see the button stiffness_params)
@@ -1795,6 +1797,8 @@ class ComputeWidget(PYAFWidget):
                 for dt in shared.exp.compute_targets():
                     dt.plant_wall_thickness = data.plant_wall_thickness
                 plant.refresh_results()
+                # E and P of the curve of the tab
+                self.update_MPL("MPL_canvas")
 
         elif field == "breakthrough_n_sigma":
             data.breakthrough_n_sigma = self.IN_bt_n_sigma.get_float_value()
