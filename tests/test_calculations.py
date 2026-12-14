@@ -610,6 +610,66 @@ class PlantCells(unittest.TestCase):
             centre = geometry["points"][0]
             self.assertAlmostEqual(centre["kM"] * radius, 1.0, delta=0.05)
 
+    def test_strains_of_spherical_cells(self):
+        # Caps of spheres (R 40 um, walls at 15 um), pixels of 1 um: the
+        # profile between the walls is the circular arc of Eq. 9, the two
+        # strains agree (2 (asin(L/R) R/L - 1) = 0.050)
+        radius, spacing, n = 40.0, 30.0, 120
+        x, y = grids(n, n)
+        px, py = x + 0.5, y + 0.5
+        heights = numpy.full((n, n), -numpy.inf)
+        for cx in numpy.arange(15.0, n, spacing):
+            for cy in numpy.arange(15.0, n, spacing):
+                heights = numpy.maximum(heights, numpy.sqrt(numpy.maximum(
+                    radius ** 2 - (px - cx) ** 2 - (py - cy) ** 2, 0)))
+        cell = FakeFile(heights * 1000.0)
+        cell.scan_size_x = cell.scan_size_y = n * 1000.0
+        pixels = numpy.argwhere((px - 75) ** 2 + (py - 75) ** 2 <= 100)
+        geometry = plant_tools.cell_geometry(cell, pixels.tolist())
+        # (the pixels round the bottoms of the grooves: profile -7 %)
+        expected = 2 * (math.asin(15 / radius) * radius / 15 - 1)
+        for strain in geometry["strains_profile"]:
+            self.assertAlmostEqual(strain / expected, 1.0, delta=0.1)
+        for strain in geometry["points"][0]["strains_arcs"]:
+            self.assertAlmostEqual(strain / expected, 1.0, delta=0.1)
+
+    def test_strain_given_to_yamasaki(self):
+        # The strain given (e.g. from the height profile) replaces the one
+        # of the circular arcs: E scales as log(A) / strain
+        geometry = self.geometry()
+        arcs = plant_tools.wall_strain(geometry["L_major"],
+                                       geometry["k_major"]) + \
+            plant_tools.wall_strain(geometry["L_minor"], geometry["k_minor"])
+        default = plant_tools.pressure_yamasaki(
+            2.0, geometry, self.THICKNESS, self.NU)
+        same = plant_tools.pressure_yamasaki(
+            2.0, dict(geometry, strain=arcs), self.THICKNESS, self.NU)
+        numpy.testing.assert_allclose(same, default)
+        half = plant_tools.pressure_yamasaki(
+            2.0, dict(geometry, strain=arcs / 2), self.THICKNESS, self.NU)
+        self.assertGreater(half[0], 1.5 * default[0])
+        self.assertLess(half[1], default[1])
+
+    def test_strain_method_of_the_file(self):
+        # The values of a curve in a cell use the strain of the method of
+        # the file (circular arcs or height profile)
+        from src.compute_tools import plant
+        geometry = {"L_major": 15.0, "L_minor": 10.0,
+                    "strains_profile": [0.02, 0.05]}
+        point = {"f": 0.9, "dome": True, "k_major": 0.02, "k_minor": 0.04,
+                 "kM": 0.03, "strains_arcs": [0.03, 0.08]}
+        cell = (plant.in_si(geometry, point), None, 0)
+        data = type("D", (), {"plant_wall_thickness": 500.0,
+                              "used_poisson_ratio": 0.5})()
+        results = []
+        for method, strain in ((0, 0.11), (1, 0.07)):
+            data.plant_strain_method = method
+            values = {"k_as": 2.0, "modulus_hertz": float("nan")}
+            plant.cell_mechanics(data, values, cell)
+            self.assertAlmostEqual(values["strain"], strain)
+            results.append(values["modulus"])
+        self.assertGreater(results[1], results[0])
+
     def test_walls_with_noise(self):
         # The same cells with a noise of 200 nm: the walls are not taken at
         # the noise (rise of the groove above 4 times the noise)

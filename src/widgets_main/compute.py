@@ -1021,8 +1021,9 @@ class ComputeWidget(PYAFWidget):
             "E Hertz of the elasticity fit (Beauzamy et al. 2015: fit the "
             "shallow indentation, below the wall thickness).\n"
             "Draw the cells in the ROI manager (before or after the "
-            "computation): E and P follow the ROIs and the wall thickness "
-            "without computing again. Poisson's ratio of the elasticity.")
+            "computation): E and P follow the ROIs, the wall thickness and "
+            "the wall strain without computing again. Poisson's ratio of "
+            "the elasticity.")
 
         self.Box_plant = QtWidgets.QGroupBox("Plant cells")
         GL_plant = QtWidgets.QGridLayout()
@@ -1065,6 +1066,23 @@ class ComputeWidget(PYAFWidget):
             "100-1000 nm), not measured: E and P depend on it.\nApplied "
             "to the computed values (no new computation needed)")
         self.IN_plant_wall.input.setValidator(misc_tools.validator("PF"))
+        self.list_plant_strain = PYAFComboBox(self, "plant_strain_method")
+        for name in plant_tools.STRAIN_METHODS:
+            self.list_plant_strain.addItem(name)
+        self.list_plant_strain.setToolTip(
+            "Strain of the wall in E and P (Yamasaki), with a flat wall at "
+            "zero pressure:\n"
+            "Circular arcs: arcs of the half-length L and of the curvature "
+            "\u03ba of the cell along each axis (Yamasaki et al. 2025, Eq. "
+            "9).\n"
+            "Height profile: length of the height profile between the two "
+            "walls of each axis (no assumption on the shape of the wall).\n"
+            "Applied to the computed values (no new computation needed)")
+        self.list_plant_strain.fit_to_contents()
+        HL_plant_strain = QtWidgets.QHBoxLayout()
+        HL_plant_strain.addWidget(QtWidgets.QLabel("Wall strain :"))
+        HL_plant_strain.addWidget(self.list_plant_strain)
+        HL_plant_strain.addStretch(1)
 
         GL_plant.addLayout(HL_plant_method, 0, 0, 1, 2)
         # Smoothing then wall thickness (left), force range (right)
@@ -1072,6 +1090,7 @@ class ComputeWidget(PYAFWidget):
         GL_plant.addWidget(self.IN_plant_wall, 2, 0)
         GL_plant.addWidget(self.IN_plant_force_start, 1, 1)
         GL_plant.addWidget(self.IN_plant_force_stop, 2, 1)
+        GL_plant.addLayout(HL_plant_strain, 3, 0, 1, 2)
         GL_plant.setColumnStretch(2, 1)
         self.Box_plant.setLayout(GL_plant)
 
@@ -1429,6 +1448,9 @@ class ComputeWidget(PYAFWidget):
                 misc_tools.format_number(data.plant_force_stop))
             self.IN_plant_wall.changeValue(
                 misc_tools.format_number(data.plant_wall_thickness))
+            self.list_plant_strain.blockSignals(True)
+            self.list_plant_strain.setCurrentIndex(data.plant_strain_method)
+            self.list_plant_strain.blockSignals(False)
             derivative = data.plant_method == 0
             self.IN_plant_smoothing.setEnabled(derivative)
             self.IN_plant_force_start.setEnabled(not derivative)
@@ -1675,6 +1697,14 @@ class ComputeWidget(PYAFWidget):
             data.plant_method = self.list_plant_method.currentIndex()
             self.update_GUI("plant")
             self.update_MPL("MPL_canvas")
+
+        elif name == "plant_strain_method":
+            # Applied to the computed values (all the files with apply to
+            # all): new maps and results
+            method = self.list_plant_strain.currentIndex()
+            for dt in [data] + list(shared.exp.compute_targets()):
+                dt.plant_strain_method = method
+            plant.refresh_results()
 
         elif name == "stiffness_mode":
             # Fitting or Tomography (see the button stiffness_params)

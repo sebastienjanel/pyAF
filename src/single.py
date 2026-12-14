@@ -73,7 +73,7 @@ UNKNOWN_FLATTEN = "unknown"
 
 # Maps of the plant cells (see compute_tools.plant)
 PLANT_MAPS = ("plant_k_as", "plant_modulus", "plant_pressure", "plant_tau",
-              "plant_pressure_hertz")
+              "plant_pressure_hertz", "plant_strain")
 
 
 # Upper limit of the automatic color scales: percentile of the values (the
@@ -298,6 +298,7 @@ class SingleFile:
         self.color_opts_plant_pressure = [4, 0, 0, 0, 0]
         self.color_opts_plant_tau = [12, 0, 0, 0, 0]
         self.color_opts_plant_pressure_hertz = [4, 0, 0, 0, 0]
+        self.color_opts_plant_strain = [12, 0, 0, 0, 0]
         # Microrheology: storage and loss moduli and loss tangent at the
         # frequency of the maps (as the viscoelasticity)
         self.color_opts_microrheo_storage = [2, 0, 0, 0, 0]
@@ -559,12 +560,14 @@ class SingleFile:
         # derivative of the force (0, Yamasaki) or by a linear fit between
         # two percentages of the maximum force (1, Beauzamy), smoothing of
         # the derivative [% of the indentation], thickness of the wall [nm]
-        # (applied when the values are used, see used_plant_wall_thickness)
+        # and strain of the wall (see plant_tools.STRAIN_METHODS), applied
+        # when the values are used (see used_plant_wall_thickness)
         self.plant_method = 0
         self.plant_smoothing = 5.0
         self.plant_force_start = 75.0
         self.plant_force_stop = 100.0
         self.plant_wall_thickness = 500.0
+        self.plant_strain_method = 0
         self.used_plant_method = None
         self.used_plant_smoothing = None
         self.used_plant_force_start = None
@@ -1706,6 +1709,12 @@ class SingleFile:
         return self.get_plant_result("tau")
 
     @property
+    def plant_strain(self):
+        """Strain of the wall used for E and P (Yamasaki), sum of the two
+        axes (see plant_tools.STRAIN_METHODS)."""
+        return self.get_plant_result("strain")
+
+    @property
     def plant_pressure_hertz(self):
         """Turgor pressure from the elasticity of the Hertz fit
         (Beauzamy) [Pa]."""
@@ -1884,6 +1893,7 @@ class SingleFile:
                  "plant_pressure": "color_opts_plant_pressure",
                  "plant_tau": "color_opts_plant_tau",
                  "plant_pressure_hertz": "color_opts_plant_pressure_hertz",
+                 "plant_strain": "color_opts_plant_strain",
                  "microrheo_storage": "color_opts_microrheo_storage",
                  "microrheo_loss": "color_opts_microrheo_loss",
                  "microrheo_tan_delta": "color_opts_microrheo_tan_delta",

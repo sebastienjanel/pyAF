@@ -537,7 +537,8 @@ class PlotOptionsWidget(PYAFWidget):
                 "plant_pressure": ("Max. turgor pressure", "MPa", 1e-6),
                 "plant_tau": ("Max. \u03c4", "", 1),
                 "plant_pressure_hertz": ("Max. turgor pressure", "MPa",
-                                         1e-6)}[mt]
+                                         1e-6),
+                "plant_strain": ("Max. \u03a3\u03b5", "", 1)}[mt]
             values = numpy.asarray(getattr(data, mt), dtype=float)
             values = values[numpy.isfinite(values)]
             val = float(values.max()) if values.size else 0.0

@@ -553,7 +553,8 @@ RESULT_TYPES = (("stiffness", "stiffness_calculated"),
                 ("plant_modulus", "plant_calculated"),
                 ("plant_pressure", "plant_calculated"),
                 ("plant_tau", "plant_calculated"),
-                ("plant_pressure_hertz", "plant_calculated"))
+                ("plant_pressure_hertz", "plant_calculated"),
+                ("plant_strain", "plant_calculated"))
 
 
 def computed_result_types():

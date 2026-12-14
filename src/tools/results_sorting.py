@@ -140,6 +140,10 @@ PLANT_TYPES = {
                              "label": "P [MPa]", "factor": 1e-6,
                              "export": "Turgor pressure from E Hertz (Pa)",
                              "column": "plant_pressure_hertz"},
+    "plant_strain": {"name": "Wall strain \u03a3\u03b5",
+                     "label": "\u03a3\u03b5", "factor": 1.0,
+                     "export": "Wall strain (sum of the axes)",
+                     "column": "plant_strain"},
 }
 
 # Results with one value per pixel (map), with the computation they need

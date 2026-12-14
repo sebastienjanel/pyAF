@@ -61,7 +61,7 @@ CURVE_VALUES = ("k_as", "k_approach", "k_retraction", "r2_approach",
 # tau (Yamasaki), P [Pa] and tau from E Hertz (Beauzamy), structural factor
 # f of the cell, number of its ROI (from 1)
 CELL_VALUES = ("modulus", "pressure", "tau", "pressure_hertz", "tau_hertz",
-               "f", "roi")
+               "strain", "f", "roi")
 VALUES = CURVE_VALUES + CELL_VALUES
 
 # Settings of the computation (attributes plant_* of the files); the
@@ -101,7 +101,9 @@ def in_si(geometry, point):
     and 1/m."""
     values = {"L_major": geometry["L_major"] * 1e-6,
               "L_minor": geometry["L_minor"] * 1e-6, "f": point["f"],
-              "dome": point["dome"]}
+              "dome": point["dome"],
+              "strain_arcs": sum(point["strains_arcs"]),
+              "strain_profile": sum(geometry["strains_profile"])}
     for name in ("k_major", "k_minor", "kM"):
         values[name] = point[name] * 1e6
     return values
@@ -164,6 +166,11 @@ def cell_mechanics(data, values, cell):
     geometry, _, number = cell
     thickness = data.plant_wall_thickness * 1e-9
     poisson_ratio = data.used_poisson_ratio
+    # Wall strain of the Yamasaki equations (see plant_tools.STRAIN_METHODS)
+    geometry = dict(geometry, strain=geometry[
+        "strain_profile" if data.plant_strain_method == 1 else
+        "strain_arcs"])
+    values["strain"] = geometry["strain"]
     values["f"] = geometry["f"]
     values["roi"] = number + 1
     values["modulus"], values["pressure"], values["tau"] = \
@@ -214,7 +221,7 @@ def rois_key(data):
 def cell_values(data):
     """Values of the cells (see CELL_VALUES) of the curves of a file:
     {name: array [i][j]} (nan outside of a cell). Computed again when the
-    ROIs, the wall thickness or the curves change."""
+    ROIs, the wall thickness, the wall strain or the curves change."""
     nx, ny = data.nbr_pixels_x, data.nbr_pixels_y
     if not data.plant_calculated or data.plant_results is None:
         return {name: numpy.full((nx, ny), numpy.nan)
@@ -225,7 +232,8 @@ def cell_values(data):
             (on_map[0], on_map[2]["i"], on_map[2]["j"], rois_key(on_map[1]))
     else:
         maps = rois_key(data)
-    key = (maps, data.plant_wall_thickness, data.used_poisson_ratio,
+    key = (maps, data.plant_wall_thickness, data.plant_strain_method,
+           data.used_poisson_ratio,
            id(data.plant_results),
            numpy.asarray(data.discarded_curves).tobytes())
     cached = _CELLS.get(id(data))

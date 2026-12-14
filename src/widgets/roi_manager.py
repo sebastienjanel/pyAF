@@ -614,6 +614,8 @@ class RoiManagerWidget(PYAFWidget):
                 number(point["kM"] * 1e3) + "</td><td>" +
                 number(point["kG"] * 1e6) + "</td><td>" +
                 number(point["f"], 3) + "</td><td>" +
+                number(point["strains_arcs"][0], 3) + ", " +
+                number(point["strains_arcs"][1], 3) + "</td><td>" +
                 ("dome" if point["dome"] else "<b>saddle</b>") +
                 "</td></tr>")
         text = (
@@ -631,11 +633,22 @@ class RoiManagerWidget(PYAFWidget):
              " (edge of the ROI for the others)") + "<br>"
             "Quadratic surface fit (centre of the cell, " +
             str(geometry["fitted"]) + " pixels): RMS " +
-            number(geometry["rms"], 3) + " nm</p>"
+            number(geometry["rms"], 3) + " nm<br>"
+            "Wall strains from the height profile between the walls: "
+            "ε<sub>major</sub> = " +
+            number(geometry["strains_profile"][0], 3) +
+            ", ε<sub>minor</sub> = " +
+            number(geometry["strains_profile"][1], 3) +
+            ", Σε = " +
+            number(sum(geometry["strains_profile"]), 3) + "<br>"
+            "Used for E and P: " +
+            plant_tools.STRAIN_METHODS[data.plant_strain_method] +
+            " (Compute tab)</p>"
             "<table cellspacing='6'><tr><th></th><th>x, y [µm]</th>"
             "<th>κ<sub>major</sub> [1/mm]</th><th>κ<sub>minor</sub> [1/mm]"
             "</th><th>Radii [µm]</th><th>κ<sub>M</sub> [1/mm]</th>"
-            "<th>κ<sub>G</sub> [1/mm²]</th><th>f</th><th></th></tr>" +
+            "<th>κ<sub>G</sub> [1/mm²]</th><th>f</th>"
+            "<th>ε arcs (major, minor)</th><th></th></tr>" +
             rows_html + "</table>")
         if saddle:
             text += ("<p>Saddle: the surface is not a dome there (junction "

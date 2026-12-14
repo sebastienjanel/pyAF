@@ -231,6 +231,8 @@ $$f = \frac{2 + \left(\sqrt{1-r} - 1\right)/r}{\sqrt{1-r} + 1}$$
 
 $$\varepsilon = 2\left(\frac{\arcsin(L\kappa)}{L\kappa} - 1\right), \qquad \Sigma\varepsilon = \varepsilon_{\text{major}} + \varepsilon_{\text{minor}}$$
 
+The strain is $2(Q - 2L)/2L$ for a wall of length $Q$ and chord $2L$, flat at zero pressure: a circular arc of the curvature at the curve (eq. 9, *Circular arcs*), or, with *Height profile* (Compute tab), the length of the height profile between the two walls of each axis, with its chord in 3D (no assumption on the shape of the wall). The pixels round the bottoms of the grooves, so the profile underestimates the strain with large pixels (caps of spheres of 30 µm: −7 % with pixels of 1 µm, −17 % with 2 µm). Both are shown in Cell geometry, and $\Sigma\varepsilon$ used is a map of the results. The factor 2 makes $\sigma = Et(e_{\text{major}} + e_{\text{minor}})$, $e = (Q - 2L)/2L$: the mean of the two stresses of the biaxial Hooke law at $\nu = 0.5$.
+
 $$E = \frac{k_{as}}{\pi t \Sigma\varepsilon}\ln\frac{\Sigma\varepsilon c}{t\kappa_M}, \qquad P = \frac{k_{as}\kappa_M}{\pi f}\ln\frac{\Sigma\varepsilon c}{t\kappa_M}, \qquad \tau = \frac{\Sigma\varepsilon c}{2t\kappa_M}$$
 
 **Beauzamy** [34] (eq. 1): pressure from the modulus $E$ of the elasticity of the curve (section 3, paraboloid for Hertz as in [34]). With $u = \frac{Pfc}{Et^2\kappa_M^2} = 2\tau$,

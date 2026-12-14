@@ -298,7 +298,9 @@ def plant(data):
               "poisson_ratio": data.used_poisson_ratio,
               "cell_geometry": "ROIs of the maps (walls at the grooves of "
               "the topography, quadratic surface on the centre of the "
-              "cells)"}
+              "cells)",
+              "wall_strain": plant_tools.STRAIN_METHODS[
+                  data.plant_strain_method]}
     if method == 0:
         values["smoothing_pct_of_indentation"] = data.used_plant_smoothing
     else:
@@ -347,7 +349,8 @@ SETTINGS = {
         "breakthrough_n_sigma", "breakthrough_min_thickness",
         "breakthrough_min_force", "breakthrough_max_events"),
     "plant": ("plant_method", "plant_smoothing", "plant_force_start",
-              "plant_force_stop", "plant_wall_thickness"),
+              "plant_force_stop", "plant_wall_thickness",
+              "plant_strain_method"),
     "curves": (
         "sg_smoothing_enabled", "sg_smoothing_order", "sg_smoothing_width",
         "sg_smoothing_uniform", "tilt_applied", "tilt_limit_1",

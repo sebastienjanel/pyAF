@@ -241,6 +241,10 @@ class ResultsWidget(PYAFWidget):
             "of the wall (Yamasaki et al. 2025).",
             "plant_tau": "Plant cells: dimensionless pressure \u03c4 of the "
             "Yamasaki solution: the shell model holds for \u03c4 >> 1.",
+            "plant_strain": "Plant cells: strain \u03a3\u03b5 of the wall "
+            "used for E and P (Yamasaki), sum of the two axes: circular "
+            "arcs (Yamasaki Eq. 9) or height profile between the walls "
+            "(Compute tab).",
             "plant_pressure_hertz": "Plant cells: turgor pressure P from "
             "k\u2090\u209b and the elasticity of the Hertz fit (Beauzamy et "
             "al. 2015): fit the shallow indentation, below the thickness of "
@@ -286,7 +290,8 @@ class ResultsWidget(PYAFWidget):
                               "Turgor pressure P (Yamasaki)"),
                              ("plant_tau", "Dimensionless pressure \u03c4"),
                              ("plant_pressure_hertz",
-                              "Turgor pressure P (E Hertz)"))),
+                              "Turgor pressure P (E Hertz)"),
+                             ("plant_strain", "Wall strain \u03a3\u03b5"))),
             ("Adhesion", (("work", "Detachment work"),
                           ("rupture_force", "Detachment force"),
                           ("events_per_curve", "Events per curve"),

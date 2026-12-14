@@ -320,6 +320,60 @@ def find_wall(heights, sizes, centre, direction, edge, tilt, search,
     return None
 
 
+# Wall strain of the Yamasaki equations (Eq. 9 convention: 2 (Q - L) / L
+# per axis, Q the length of the wall, 2 L its chord): circular arcs of the
+# half-length and of the curvature of the cell (Yamasaki), or the length of
+# the height profile between the walls
+STRAIN_METHODS = ("Circular arcs (Yamasaki)", "Height profile")
+
+
+def profile_strains(heights, sizes, walls):
+    """Strains of the wall along the major and minor axes (Yamasaki
+    convention, see STRAIN_METHODS), from the height profile between the two
+    walls of each axis: 2 (length of the profile / chord - 1), the chord in
+    3D between the bottoms of the grooves (no assumption on the shape of
+    the wall, the tilt of the sample does not count). heights in µm (nan
+    outside of the map), sizes of the pixels [µm], walls: the 4 ends of the
+    axes [x, y] in µm (major then minor). nan where the profile has no
+    height. The pixels round the bottoms of the grooves: the strain is
+    underestimated with large pixels (caps of spheres of 30 µm: -7 % with
+    pixels of 1 µm, -17 % with 2 µm)."""
+    from scipy import ndimage
+    size_x, size_y = sizes
+    step = min(size_x, size_y) / 4.0
+    # Cubic interpolation (the linear one cuts the arcs between the pixels),
+    # on the heights with the pixels without value filled by the nearest
+    # ones; the profiles over these pixels have no strain
+    finite = numpy.isfinite(heights)
+    if not finite.any():
+        return [float("nan")] * 2
+    filled = heights
+    if not finite.all():
+        nearest = ndimage.distance_transform_edt(
+            ~finite, return_distances=False, return_indices=True)
+        filled = heights[tuple(nearest)]
+    strains = []
+    for start, end in ((walls[0], walls[1]), (walls[2], walls[3])):
+        start, end = numpy.asarray(start), numpy.asarray(end)
+        length = float(numpy.linalg.norm(end - start))
+        count = max(int(math.ceil(length / step)), 2) + 1
+        t = numpy.linspace(0.0, 1.0, count)
+        points = start[None, :] + t[:, None] * (end - start)[None, :]
+        coordinates = [points[:, 0] / size_x - 0.5,
+                       points[:, 1] / size_y - 0.5]
+        z = ndimage.map_coordinates(filled, coordinates, order=3,
+                                    mode="nearest")
+        valid = ndimage.map_coordinates(finite.astype(float), coordinates,
+                                        order=1, mode="nearest") > 0.99
+        if not valid.all() or length <= 0:
+            strains.append(float("nan"))
+            continue
+        arc = numpy.sum(numpy.hypot(numpy.diff(t * length), numpy.diff(z)))
+        chord = math.hypot(length, z[-1] - z[0])
+        strains.append(2.0 * (arc / chord - 1.0))
+    return strains
+
+
 def fit_surface(x, y, z, centre):
     """Quadratic surface z = a dx² + b dy² + c dx dy + d dx + e dy + g
     around the centre (least squares): (coefficients, RMS in units of z)."""
@@ -347,10 +401,13 @@ def cell_geometry(data, pixels, points=None):
     centre, angle (of the major axis, degrees from x), L_major, L_minor
     (half-lengths), walls (positions [x, y] of the 4 ends of the axes, major
     then minor), walls_found (number of walls found in the topography, of
-    4), fitted (number of pixels of the fit), rms (of the fit, nm), heights
-    (name of the map), and points: for each point, x, y, k_major, k_minor,
-    kM, kG, f, k1, k2 (principal curvatures), dome (both principal
-    curvatures positive). None if there are less than 6 pixels."""
+    4), strains_profile (strains along the major and minor axes from the
+    height profile, see profile_strains), fitted (number of pixels of the
+    fit), rms (of the fit, nm), heights (name of the map), and points: for
+    each point, x, y, k_major, k_minor, kM, kG, f, k1, k2 (principal
+    curvatures), dome (both principal curvatures positive), strains_arcs
+    (strains of the circular arcs, Yamasaki Eq. 9). None if there are less
+    than 6 pixels."""
     pixels = numpy.array(pixels, dtype=int).reshape(-1, 2)
     if len(pixels) < 6:
         return None
@@ -468,7 +525,9 @@ def cell_geometry(data, pixels, points=None):
             "f": structural_factor(kappa_m, kappa_g)
             if kappa_m != 0 else float("nan"),
             "k1": float(k1), "k2": float(k2),
-            "dome": bool(k1 > 0 and k2 > 0)})
+            "dome": bool(k1 > 0 and k2 > 0),
+            "strains_arcs": [wall_strain(half_lengths[0], k_major),
+                             wall_strain(half_lengths[1], k_minor)]})
 
     return {"pixels": int(len(x)),
             "area": float(len(x) * size_x * size_y),
@@ -476,6 +535,8 @@ def cell_geometry(data, pixels, points=None):
             "angle": float(math.degrees(math.atan2(major[1], major[0]))),
             "L_major": half_lengths[0], "L_minor": half_lengths[1],
             "walls": walls, "walls_found": found,
+            "strains_profile": profile_strains(heights, (size_x, size_y),
+                                               walls),
             "fitted": int(len(x_fit)), "rms": rms * 1000.0,
             "heights": name, "points": results}
 
@@ -686,12 +747,16 @@ def pressure_yamasaki(k_as, geometry, thickness, poisson_ratio):
     """Modulus E [Pa], pressure P [Pa] and dimensionless pressure tau of the
     wall (Yamasaki Eq. 10, 11 and 2) from the apparent stiffness [N/m], the
     geometry of the cell at the curve (lengths [m], curvatures [1/m]:
-    L_major, L_minor, k_major, k_minor, kM, f) and the thickness of the
-    wall [m]. nan without solution (saddle, flat or too curved wall)."""
+    L_major, L_minor, k_major, k_minor, kM, f; strain: the sum of the
+    strains of the two axes, by default from the circular arcs, Eq. 9) and
+    the thickness of the wall [m]. nan without solution (saddle, flat or
+    too curved wall)."""
     nan = (float("nan"),) * 3
     kappa_m, f = geometry["kM"], geometry["f"]
-    strain = wall_strain(geometry["L_major"], geometry["k_major"]) + \
-        wall_strain(geometry["L_minor"], geometry["k_minor"])
+    strain = geometry.get("strain")
+    if strain is None:
+        strain = wall_strain(geometry["L_major"], geometry["k_major"]) + \
+            wall_strain(geometry["L_minor"], geometry["k_minor"])
     if not (kappa_m > 0 and f > 0 and numpy.isfinite(strain) and
             strain > 0 and k_as > 0):
         return nan

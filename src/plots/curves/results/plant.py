@@ -150,7 +150,10 @@ class ResultsPlant(PlotCurve):
                      number(values["f"]),
                      "Yamasaki: E = " + number(values["modulus"], 1e-6) +
                      " MPa, P = " + number(values["pressure"], 1e-6) +
-                     " MPa, τ = " + number(values["tau"], digits=2),
+                     " MPa, τ = " + number(values["tau"], digits=2) +
+                     ", Σε = " + number(values["strain"]) + " (" +
+                     plant_tools.STRAIN_METHODS[
+                         self.data.plant_strain_method] + ")",
                      "E Hertz: P = " +
                      number(values["pressure_hertz"], 1e-6) +
                      " MPa, τ = " +
