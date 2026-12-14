@@ -610,6 +610,28 @@ class PlantCells(unittest.TestCase):
             centre = geometry["points"][0]
             self.assertAlmostEqual(centre["kM"] * radius, 1.0, delta=0.05)
 
+    def test_walls_with_noise(self):
+        # The same cells with a noise of 200 nm: the walls are not taken at
+        # the noise (rise of the groove above 4 times the noise)
+        radius, spacing, n = 40.0, 30.0, 120
+        x, y = grids(n, n)
+        px, py = x + 0.5, y + 0.5
+        heights = numpy.full((n, n), -numpy.inf)
+        for cx in numpy.arange(15.0, n, spacing):
+            for cy in numpy.arange(15.0, n, spacing):
+                heights = numpy.maximum(heights, numpy.sqrt(numpy.maximum(
+                    radius ** 2 - (px - cx) ** 2 - (py - cy) ** 2, 0)))
+        noise = numpy.random.default_rng(2).normal(0, 0.2, heights.shape)
+        self.assertAlmostEqual(plant_tools.height_noise(noise), 0.2,
+                               delta=0.02)
+        cell = FakeFile((heights + noise) * 1000.0)
+        cell.scan_size_x = cell.scan_size_y = n * 1000.0
+        pixels = numpy.argwhere((px - 75) ** 2 + (py - 75) ** 2 <= 100)
+        geometry = plant_tools.cell_geometry(cell, pixels.tolist())
+        self.assertEqual(geometry["walls_found"], 4)
+        for name in ("L_major", "L_minor"):
+            self.assertAlmostEqual(geometry[name], 15.0, delta=1.0)
+
 
 class NanosurfFiles(unittest.TestCase):
     """Nanosurf force maps (.nhf): conversion of the raw values and check

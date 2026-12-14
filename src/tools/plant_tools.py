@@ -240,19 +240,36 @@ def structural_factor(kappa_m, kappa_g):
 
 # Search of the walls of a cell along its axes: up to this number of times
 # the largest distance from the centre to the edge of the ROI, and the rise
-# of the height after the bottom of the groove [µm]
+# of the height after the bottom of the groove: at least WALL_RISE [µm] and
+# WALL_NOISE times the noise of the heights (else the noise makes grooves)
 WALL_SEARCH = 4.0
 WALL_RISE = 0.02
+WALL_NOISE = 4.0
+
+
+def height_noise(heights):
+    """Noise of a height map (same unit), from the third differences along
+    the lines: 0 on a quadratic surface (the curvature of the cells is no
+    noise), variance 20 sigma² for a white noise; robust (median absolute
+    deviation: the grooves and the edges are outliers). 0 if there are too
+    few values."""
+    third = numpy.diff(numpy.asarray(heights, dtype=float), 3, axis=0)
+    third = third[numpy.isfinite(third)]
+    if third.size < 10:
+        return 0.0
+    spread = 1.4826 * numpy.median(numpy.abs(third - numpy.median(third)))
+    return float(spread / math.sqrt(20.0))
 # Part of the cell where its surface is fitted: ellipse of this fraction of
 # the half-lengths
 FIT_FRACTION = 0.7
 
 
-def find_wall(heights, sizes, centre, direction, edge, tilt, search):
+def find_wall(heights, sizes, centre, direction, edge, tilt, search,
+              rise=WALL_RISE):
     """Distance [µm] from the centre to the wall of the cell along a
     direction (unit): first bottom of the height profile (minus the tilt of
     the surface at the centre), beyond 30 % of the distance to the edge of
-    the ROI (edge) and up to search [µm], followed by a rise of WALL_RISE.
+    the ROI (edge) and up to search [µm], followed by a rise of rise [µm].
     heights in µm, sizes of the pixels [µm]. None without groove (edge of
     the map, or a cell without neighbours)."""
     from scipy import ndimage
@@ -286,11 +303,11 @@ def find_wall(heights, sizes, centre, direction, edge, tilt, search):
         if profile[k] > profile[k - 1] or profile[k] > profile[k + 1]:
             continue
         after = profile[k + 1:][valid[k + 1:]]
-        if not len(after) or after.max() - profile[k] < WALL_RISE:
+        if not len(after) or after.max() - profile[k] < rise:
             continue
         # The bottom: lowest point before the profile rises again
-        rise = numpy.nonzero(profile[k:] >= profile[k] + WALL_RISE)[0]
-        segment = profile[k:k + rise[0]] if len(rise) else profile[k:]
+        above = numpy.nonzero(profile[k:] >= profile[k] + rise)[0]
+        segment = profile[k:k + above[0]] if len(above) else profile[k:]
         index = k + int(numpy.nanargmin(segment))
         # Parabola through the three points around the bottom
         if 0 < index < len(profile) - 1:
@@ -390,13 +407,14 @@ def cell_geometry(data, pixels, points=None):
     directions = [major, -major, minor, -minor]
     edges = [roi_edge(direction) for direction in directions]
     search = WALL_SEARCH * max(edges)
+    rise = max(WALL_RISE, WALL_NOISE * height_noise(heights))
     half_lengths, walls, found = [], [], 0
     for axis in (0, 2):
         lengths = []
         for direction, edge in zip(directions[axis:axis + 2],
                                    edges[axis:axis + 2]):
             wall = find_wall(heights, (size_x, size_y), centre, direction,
-                             edge, tilt, search)
+                             edge, tilt, search, rise)
             found += wall is not None
             lengths.append(edge if wall is None else wall)
             walls.append((centre + lengths[-1] * direction).tolist())
