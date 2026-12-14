@@ -948,6 +948,21 @@ class AutoRoi(unittest.TestCase):
                 self.assertGreater(numpy.mean(
                     cell == numpy.bincount(cell).argmax()), 0.9)
 
+    def test_spherical_cells(self):
+        """Cells as caps of spheres: their convexity rises from the centre
+        to a ring (several maxima of a few %), one dome per cell."""
+        x, y = grids(120, 120)
+        for radius in (30.0, 100.0):
+            height = numpy.full((120, 120), -numpy.inf)
+            for cx in numpy.arange(15.0, 120.0, 30.0):
+                for cy in numpy.arange(15.0, 120.0, 30.0):
+                    height = numpy.maximum(height, numpy.sqrt(numpy.maximum(
+                        radius ** 2 - (x + 0.5 - cx) ** 2 -
+                        (y + 0.5 - cy) ** 2, 0)))
+            for fraction in (0.05, 0.2):
+                self.assertEqual(auto_roi.domes(height * 1000.0, fraction,
+                                                (), 2.0)[1], 16)
+
     def test_erased_substrate(self):
         """Cell on a flat substrate, a shallow groove between them: the
         substrate is not convex, it is not taken with the cell; erased from

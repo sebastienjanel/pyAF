@@ -275,9 +275,21 @@ def domes(values, min_height, seeds=(), sigma=MIN_SIGMA):
     finite = numpy.isfinite(z)
     z = numpy.where(finite, z, z[finite].min())
     depth = max(min_height * (z.max() - z.min()), 1e-12)
-    # Tops: where the domes are at least depth high (h-maxima)
-    dome = z - reconstruction(z - depth, z)
-    tops, number = ndimage.label((dome >= depth * (1 - 1e-9)) & finite)
+    # Tops (h-maxima): the regional maxima of the reconstruction of z -
+    # depth under z, so that the maxima of a dome separated by less than
+    # depth make one top (on a spherical cell the convexity rises from the
+    # centre to a ring)
+    flooded = reconstruction(z - depth, z)
+    step = depth * 1e-6
+    plateaus, number = ndimage.label(
+        (flooded - reconstruction(flooded - step, flooded) > step / 2) &
+        finite)
+    # Only the tops at least depth above the grooves around them
+    high = ndimage.maximum(z - flooded, plateaus, numpy.arange(1, number + 1))
+    kept = numpy.concatenate([[0], numpy.cumsum(
+        numpy.asarray(high) >= depth * (1 - 1e-9))])
+    kept[1:][numpy.asarray(high) < depth * (1 - 1e-9)] = 0
+    tops, number = kept[plateaus], int(kept.max())
     labels = tops.astype(int)
     nbr_x, nbr_y = z.shape
     for index, pixels in enumerate(seeds):
