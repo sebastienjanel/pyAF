@@ -29,7 +29,7 @@ In the tables below, `nx` and `ny` are the numbers of pixels of the map (1 × 1 
 | Dataset | Shape | Content |
 |---|---|---|
 | `curves/approach` | nx, ny, rows, points | Approach, from the far end to the contact |
-| `curves/retraction` | nx, ny, rows, points | Retraction, **also stored from the far end to the contact** (reverse of the recording) |
+| `curves/retraction` | nx, ny, rows, points | Retraction, **also stored from the far end to the contact** (reverse of the recording), except for the PeakForce files: from the contact to the far end |
 | `curves/pause` | nx, ny, rows, points | Pause segment, if recorded |
 | `curves/modulation` | nx, ny, segments, rows, points | Sine modulations (microrheology), if recorded. Valid points of each segment: `modulation_nbr_points` |
 | `piezo_image/piezo_image` | nx, ny | Height of the piezo at the end of the approach [nm] |
@@ -65,11 +65,11 @@ Two kinds of datasets:
 |---|---|---|
 | `pocs_indices` | map | Index of the point before the point of contact, on the approach |
 | `pocs_real` | map, 2 | Point of contact: piezo extension and deflection [nm] |
-| `fits_poc` | map, 3 | Baseline: slope [nm/nm], offset [nm], noise [nm] |
+| `fits_poc` | map, 3 | Baseline: slope [nm/nm], offset [nm], threshold of the detection [nm] (noise of the baseline × its multiplier) |
 | `topography` | map | Zero-force height [nm], minimum at 0 |
 | `indentation` | map | Indentation reached in the fit [nm] |
 | `fit_quality` | map, 3 | R², 1 if the point of contact was fixed (0 if fitted), shift of the fitted point of contact from the detected one [nm] |
-| `stiffness_array` | list | Elasticity [Pa]: one value, or one per indentation segment |
+| `stiffness_array` | list | Elasticity [Pa], or stiffness [N/m] with the Slope model (`used_stiffness_model_selected` = 3): one value, or one per indentation segment |
 | `stiffness_corrected` | list | Elasticity with the bottom effect correction [Pa] (`stiffness_corrected`) |
 
 ### Work and rupture force (`work_and_rupture_force1_calculated`)
@@ -78,7 +78,7 @@ Two kinds of datasets:
 |---|---|---|
 | `jocs1_indices`, `jocs2_indices` | map | Indexes of the points before the two jumps of contact, on the retraction (1: end of the contact, far side; 2: start of the adhesion, sample side) |
 | `jocs1_real`, `jocs2_real` | map, 2 | Their piezo extension and deflection [nm] |
-| `fits_joc` | map, 3 | Baseline: slope [nm/nm], offset [nm], noise [nm] |
+| `fits_joc` | map, 3 | Baseline: slope [nm/nm], offset [nm], threshold of the detection [nm] (negative: below the baseline) |
 | `work` | map | Work of detachment [J] |
 | `rupture_force1` | map | Rupture force [N] |
 
@@ -95,20 +95,20 @@ The events of a curve are in the order of the stored retraction: the first one i
 | `events_forces_distance` | list | Distance from the jump of contact [m] |
 | `events_jocs2_indices` | map | Index of the jump of contact on the retraction |
 | `events_jocs2_real` | map, 2 | Its piezo extension and deflection [nm] |
-| `events_fits_joc` | map, 3 | Baseline: slope [nm/nm], offset [nm], noise [nm] |
+| `events_fits_joc` | map, 3 | Baseline: slope [nm/nm], offset [nm], threshold of the detection [nm] |
 | `loading_rates` | list | Loading rate of each event [N/s] (`loading_rates_calculated`) |
 
 ### Results stored with the settings
 
 These arrays are in the settings of the file (section 4). The values which were not found are NaN.
 
-| Setting | Shape | Values (last dimension) |
-|---|---|---|
-| `visco_results` | nx, ny, 6 | E₀ [Pa], power-law exponent β, time of the contact [s], force offset [N], R², sample height used by the bottom effect correction [nm] |
-| `microrheo_results` | nx, ny, frequencies, 4 | G′ [Pa], G″ [Pa], R², working indentation [m] |
-| `breakthrough_results` | nx, ny, events, 4 | Force [N], thickness [nm], indexes of the force peak and of the end of the jump on the approach |
-| `brush_results` | nx, ny, 5 | Modulus of the body [Pa], brush length [nm], grafting density [1/µm²], R², surface of the body from the point of contact [nm] |
-| `plant_results` | nx, ny, 6 | k_as [N/m], k_as of the approach and of the retraction [N/m], their R², E Hertz [Pa] |
+| Setting | Flag | Shape | Values (last dimension) |
+|---|---|---|---|
+| `visco_results` | `visco_calculated` | nx, ny, 6 | E₀ [Pa], power-law exponent β, time of the contact [s], force offset [N], R², sample height used by the bottom effect correction [nm] |
+| `microrheo_results` | `microrheo_calculated` | nx, ny, frequencies, 4 | G′ [Pa], G″ [Pa], R², working indentation [m] |
+| `breakthrough_results` | `breakthrough_calculated` | nx, ny, events, 4 | Force [N], thickness [nm], indexes of the force peak and of the end of the jump on the approach |
+| `brush_results` | `brush_calculated` | nx, ny, 5 | Modulus of the body [Pa], brush length [nm], grafting density [1/µm²], R², surface of the body from the point of contact [nm] |
+| `plant_results` | `plant_calculated` | nx, ny, 6 | k_as [N/m], k_as of the approach and of the retraction [N/m], their R², E Hertz [Pa] |
 
 The wall modulus and the turgor pressure of the plant cells are not stored: pyAF computes them from `plant_results`, the ROIs and the wall thickness. They are in the exported tables. The formulas of all the models are in [models.md](models.md).
 
@@ -172,7 +172,7 @@ with tables.open_file("project.pyaf") as project:
     if settings["stiffness_calculated"]:
         piezo_contact, deflection_contact = data.results.pocs_real[i, j]
         elasticity = data.results.stiffness_array[i * ny + j]
-        print("Contact at", piezo_contact, "nm, E =", elasticity, "Pa")
+        print("Contact at", piezo_contact, "nm, E =", elasticity, "Pa")  # N/m: Slope model
 
     # ROIs: pixels of each one
     rois = [roi["state"]["values"] for roi in settings["roi_list"]]

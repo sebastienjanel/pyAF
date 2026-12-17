@@ -26,6 +26,9 @@ Version 5: Sébastien Janel
 → New Ting viscoelasticity fit (Garcia)
 → New microrheology (Alcaraz)
 → New breakthrough analysis
+→ New brush model (Sokolov)
+→ Dynamic force spectroscopy: Bell-Evans, Dudko-Hummer-Szabo, Friddle-Noy-De Yoreo
+→ Events: bonds and tethers told apart, membrane tethers (Hochmuth, Brochard-Wyart)
 → New ROI window with ROI drawing assistance
 → New plant cells analysis: wall modulus and turgor pressure (Yamasaki, Beauzamy), cell geometry from the ROIs
 → JPK Smart Mapping files, single curves placed on the maps, leveling of the z motor steps

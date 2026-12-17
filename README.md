@@ -8,8 +8,11 @@ It computes:
 - Stiffness tomography
 - Viscoelasticity
 - Microrheology
-- Work of detachment and rupture force
-- Unbinding events and loading rates (SMFS)
+- Brush model (cell body and brush length)
+- Work of detachment and detachment force
+- Unbinding events and loading rates (SMFS), bonds and tethers told apart
+- Dynamic force spectroscopy: bonds (Bell-Evans, Dudko-Hummer-Szabo, Friddle-Noy-De Yoreo) and membrane tethers
+- Breakthrough of lipid bilayers
 - Plant cells: cell wall modulus and turgor pressure
 - Zero-force topography, flattening, plane fitting
 - Regions of interest for substrate definition, cell geometry and stats, with ROI assistance
@@ -19,6 +22,12 @@ It computes:
 - Text and JSON export
 - Full statistical analysis: violin plots and superplots
 - Multi files and multiprocessing
+
+It reads:
+- JPK: `.jpk-force`, `.jpk-force-map`, `.jpk-qi-data`, `.h5-jpk` (Smart Mapping)
+- Bruker Nanoscope: single curves, Force Volume, PeakForce (`.pfc`)
+- Nanosurf: `.nhf` force maps (beta)
+- pyAF projects: `.pyaf`
 
 The formulas and references of all the models are in [docs/models.md](docs/models.md), and the format of the projects (.pyaf) in [docs/file_format.md](docs/file_format.md).
 
@@ -33,7 +42,7 @@ When using the program, cite the original article : Stiffness tomography of euka
 DOI	https://doi.org/10.1039/C8NR08955H
 
 DISCLAIMER: pyAF is a lab-developed software, it is not a commercial software.
-Check as much as possible results provided vs other software (e.g. JPK DP) to rule out any no supported edge cases! And please report to us any wrong results.
+Check as much as possible results provided vs other software (e.g. JPK DP) to rule out any unsupported edge cases! And please report to us any wrong results.
 
 ## Applications (no Python needed)
 
@@ -104,7 +113,7 @@ Next times: open a terminal, go to the `pyAF` folder, activate the environment (
 
 ### Tests
 
-Checks of the calculations on synthetic data (flatten, contact models, bottom effect correction, adhesion, force spectroscopy, plant cells, ROI assistance, curve sorting, automatic tilt correction), from the `pyAF` folder:
+Checks of the calculations on synthetic data (flatten, contact models, bottom effect correction, adhesion, events and tethers, force spectroscopy, plant cells, ROI assistance, curve sorting, automatic tilt correction, statistics) and of the files (projects, Nanosurf), from the `pyAF` folder:
 
     python -m unittest discover tests
 

@@ -477,7 +477,7 @@ class PlotOptionsWidget(PYAFWidget):
             name, unit, factor = "Max. work", "fJ", 1e15
             val, val_all = data.max_work, exp.global_max_work
         elif mt == "rupture_force":
-            name, unit, factor = "Max. rupture force", "pN", 1e12
+            name, unit, factor = "Max. detachment force", "pN", 1e12
             val, val_all = data.max_rupture_force1, \
                 exp.global_max_rupture_force1
         elif mt == "events_rupture_force":

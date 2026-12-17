@@ -68,7 +68,7 @@ class WorkAndRuptureForce:
         # Create a progressbar which is displayed during the computations
         Progressbar(os.path.basename(data.filename))
         wl = widgets_list
-        wl.widget_progressbar.set_label("Getting work and rupture force")
+        wl.widget_progressbar.set_label("Getting work and detachment force")
         nbr_pixels = data.nbr_pixels_x * data.nbr_pixels_y
         wl.widget_progressbar.set_range(0, nbr_pixels)
 

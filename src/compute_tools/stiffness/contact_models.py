@@ -41,7 +41,7 @@ Models (index of the model in pyAF):
    F = 2 tan(theta) / (n sin(pi/n)) E/(1 - nu^2) delta^2 with n = 4,
    i.e. F = 1/sqrt(2) E/(1 - nu^2) tan(theta) delta^2 (Barber & Billings
    1990, Rico et al. 2005; within 6 % of the numerical solution of
-   Bilodeau 1992, see Lekka et al. 2022, table 2.2.1).
+   Bilodeau 1992, see Lekka et al. 2023, table 2.2.1).
 3. Slope (Tomography, no contact model).
 4. Flat punch (Sneddon): F = 2 R E/(1 - nu^2) delta.
 5. Sphere (Sneddon): exact solution for a sphere of radius R (Sneddon,
@@ -51,10 +51,10 @@ Models (index of the model in pyAF):
 6. Blunted cone (Briscoe): cone of half-angle theta with a paraboloid
    apex of radius R tangent to the faces at the radius b = R / tan(theta)
    (Briscoe et al., J. Phys. D 1994; b as recommended in Lekka et al.
-   2022, table 2.2.1, for a smooth transition). Model 7 with c = 1.
+   2023, table 2.2.1, for a smooth transition). Model 7 with c = 1.
 7. Blunted 4-sided pyramid (Rico): n-sided pyramid (n = 4) with a
    paraboloid apex (Rico et al., Phys. Rev. E 2005, as written in Lekka
-   et al. 2022, table 2.2.1), with c = n / pi sin(pi / n) and b = c R / tan(theta)
+   et al. 2023, table 2.2.1), with c = n / pi sin(pi / n) and b = c R / tan(theta)
    (smooth transition; with the b = R / tan(theta) of the book, the
    indentation decreases after the transition for c < 1):
    a <= b (apex): F = 4/3 E/(1 - nu^2) sqrt(R) delta^1.5,
@@ -67,7 +67,7 @@ Models (index of the model in pyAF):
    Sharp limit (b = 0) equal to model 2.
 8. Needle (Garcia & Garcia): flat punch of radius R capped with a cone
    of half-angle theta (Garcia & Garcia, Biophys. J. 2018, eq. 18; the
-   names needle and nanowire are swapped in Lekka et al. 2022, table
+   names needle and nanowire are swapped in Lekka et al. 2023, table
    2.2.1): cone (model 1) up to delta_c where the contact radius
    2 tan(theta) delta / pi reaches R, then the flat punch (model 4):
    F = 2/pi E/(1 - nu^2) tan(theta) delta^2 for delta <= delta_c,

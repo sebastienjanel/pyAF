@@ -1204,7 +1204,7 @@ class ComputeWidget(PYAFWidget):
         self.tabs.addTab(self.widget_visco, "Viscoelasticity")
         self.tabs.addTab(self.widget_microrheo, "Microrheology")
         self.tabs.addTab(self.widget_plant, "Plant cells")
-        self.tabs.addTab(self.widget_ret, "Work, Rupture force")
+        self.tabs.addTab(self.widget_ret, "Work, Detachment force")
         self.tabs.addTab(self.widget_events, "Unbinding events")
         self.tabs.addTab(self.widget_breakthrough, "Breakthrough")
 

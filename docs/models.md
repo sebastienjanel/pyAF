@@ -106,7 +106,7 @@ $g_{\text{par}}$ and $g_{\text{cone}}$ are the force per unit modulus of the par
 
 The polynomials are expansions in the ratio of the contact radius to the height, and become unreliable when this ratio approaches 1.
 
-The elasticity and the point of contact are fitted again with $\varphi$ in the model. The height is entered by hand, or is the topography above the plane of a substrate ROI.
+The elasticity and the point of contact are fitted again with $\varphi$ in the model. The height is entered by hand, or is the topography above the plane of a substrate ROI. In this case the pixels lower than the *Noise floor* (0 by default) are not corrected.
 
 ## 6. Brush model
 
@@ -118,7 +118,7 @@ The brush force is fitted for $0.1 < h/L < 0.8$ (linear fit of $\ln F$ against $
 
 $$F = 100 k_BT R N^{3/2}L \exp\left(-\frac{2\pi h}{L}\right)$$
 
-$L$ is the brush length and $N$ the grafting density. The prefactor is the one of Makarova et al. [17]; Guz et al. [18] use 50. No length is given for $R^2 < 0.8$.
+$L$ is the brush length and $N$ the grafting density. The prefactor is the one of Makarova et al. [17]; Guz et al. [18] use 50. No length is given for $R^2 < 0.8$. Only the forces above 5 times the noise of the baseline are fitted.
 
 ## 7. Viscoelasticity: Ting fit
 
@@ -140,7 +140,7 @@ $$F = \frac{C E_0}{\Gamma(1-\beta)} t_0^\beta v_t^n n B(n, 1-\beta) t^{n-\beta} 
 
 $$F = \frac{C E_0}{\Gamma(1-\beta)} t_0^\beta v_t^n t_1^n t^{-\beta} {}_2F_1\left(\beta, n; n+1; \frac{t_1}{t}\right), \quad t_1 = t - \left(1+\frac{v_r}{v_t}\right)^{1/(1-\beta)}(t-t_m) \quad \text{(retraction)}$$
 
-Otherwise the integrals are computed on the measured indentation. With the bottom effect correction, $U$ is multiplied by $\varphi$ (Garcia et al. [31], Tejedor & Garcia [22]). The fit routine follows TingFit of PyFMRheo [23].
+Otherwise the integrals are computed on the measured indentation. With the bottom effect correction, $U$ is multiplied by $\varphi$ (Garcia et al. [31], Tejedor & Garcia [22]). The fit routine follows TingFit of PyFMRheo [23]. Four parameters are fitted: $E_0$, $\beta$ (between 0.01 and 0.99), the time of contact, and an offset of the force (within 100 pN of the baseline). With *Correct viscous drag* (default), the offset between the baselines of the retraction and of the approach is removed before the fit.
 
 **Status of the tips.** The theory is for axisymmetric tips (Efremov et al. [19]); the pyramid is therefore an approximation. "Published" means found in the references above, and other papers may exist.
 
@@ -169,7 +169,9 @@ $$b(h) = \frac{\mathrm{Im}(F/\delta)}{2\pi f}, \qquad b(h) = \frac{6\pi\eta a_{\
 
 For the four-sided pyramid, Alcaraz et al. [24] use $F = \frac{3E\tan\theta}{4(1-\nu^2)}\delta^2$ (their eq. 1) and $G^* = \frac{1-\nu}{3\delta_0\tan\theta}\left[H - i2\pi f b(0)\right]$ (their eq. 6). pyAF uses the coefficient of section 3, $1/\sqrt{2}$ instead of $3/4$, which gives moduli about 6 % higher.
 
-**Available tips.** The formula above applies to any contact model with a slope $g'$. Published: pyramid [24], sphere and paraboloid. Blunted pyramid: same Rico expressions and numerical linearization as Ding & Kumar [32], who use $b = R\cos\theta$ where pyAF uses $b = cR/\tan\theta$; not validated on data in [32]. Cone, flat punch, sphere (exact) and blunted cone: theory only. Not available: needle and nanowire (no published use found, and penetration and friction along their side are not in the model), thin shell, slope. The bottom effect correction is not applied.
+**Available tips.** The formula above applies to any contact model with a slope $g'$. Published: pyramid [24], paraboloid (Hertz, with beads) [42]. Blunted pyramid: same Rico expressions and numerical linearization as Ding & Kumar [32], who use $b = R\cos\theta$ where pyAF uses $b = cR/\tan\theta$; not validated on data in [32]. Cone, flat punch, sphere (exact) and blunted cone: theory only. Not available: needle and nanowire (no published use found, and penetration and friction along their side are not in the model), thin shell, slope. The bottom effect correction is not applied.
+
+**Curves and frequencies left out.** No value is given for a curve with a working indentation below 10 nm (failed detection of the point of contact), nor at a frequency where the amplitude of the indentation is above 80 % of the working indentation (the tip leaves the sample).
 
 ## 9. Adhesion
 
@@ -185,7 +187,7 @@ A curve whose jumps of contact are not found has no value (not 0, which is a cur
 - **Kernel**: convolution of the curve with a step kernel, normalized on the noise, with an optional adaptive threshold (a Savitzky-Golay smoothing of the convolution is subtracted).
 - **MSF**: in a sliding window, comparison of a step fit and of a single line: the difference of their residuals, multiplied by the height of the step and normalized.
 - **Force of an event**: $|y_1 - y_2|$, the fit through the step crossing the linear fits on each side.
-- **Loading rate**: $r = \frac{dF}{dz} v$, slope over the rise of the force after the event, up to a fraction of the force of the event.
+- **Loading rate**: $r = \frac{dF}{dz} v$, slope of the loading just before the rupture (surface side of the event), over a fraction of the force of the event; $v$ is the retraction speed.
 - **Slope filter**: slope of the linear fit on the far side of the event (after the rupture, as the curve is stored from the far end to the surface).
 - **Bonds and tethers**: the slope $s$ of a linear fit before the rupture (surface side, over the event fit size, without the points of the neighbouring events) is compared with the slope $s_0$ of the baseline (fit on the far side of the last event: free cantilever), with their standard errors $\sigma$, $\sigma_0$. A tether pulls with a constant force: $|s - s_0| \le 3\sqrt{\sigma^2 + \sigma_0^2}$. Otherwise the event is a bond, loaded before its rupture (also in the middle of a loading). The tilt of the baseline and the hydrodynamic drag are the same in both fits and cancel in the difference. With the same slopes, the event is a tether only if the fits are precise enough to see a rise of half the step over the window ($3\sqrt{\sigma^2 + \sigma_0^2}\,w \le F/2$, $w$ the width of the fits); otherwise, or if a fit has fewer than 5 points, it is undetermined. The standard error of a slope is $\sigma = \sqrt{\frac{\sum e_i^2}{(n-2)\sum (x_i - \bar{x})^2}\frac{1+\rho}{1-\rho}}$, with the residuals $e_i$ and their lag-1 correlation $\rho$ (the noise of the curves is correlated). The **Tethers** filter keeps the last event of the curve, the farthest from the surface, if it is a tether: the last step is a single tether, an earlier step can be two tethers breaking together.
 
@@ -215,7 +217,7 @@ The original formulas give the most probable force (Bell-Evans) or the mean forc
 
 ## 12. Breakthrough of lipid bilayers
 
-See Gumí-Audenis & Giannotti [30]. A breakthrough is a jump of the separation $z - d$ above its local trend, larger than a minimum thickness and $n_\sigma$ times the noise, with a drop of the force. $F_b$ is the force just before the jump, and the thickness is the size of the jump.
+See Gumí-Audenis & Giannotti [30]. A breakthrough is a jump of the separation $z - d$ above its local trend, larger than a minimum thickness and $n_\sigma$ times the noise, with a drop of the force of at least 0.05 nN and twice the noise. $F_b$ is the force just before the jump, and the thickness is the size of the jump.
 
 ## 13. Plant cells: wall modulus and turgor pressure
 
@@ -223,7 +225,7 @@ The cell is a thin pressurized shell of wall thickness $t$ (Yamasaki et al. [33]
 
 **Apparent stiffness** $k_{as}$, the slope of the force at large indentation, mean of the approach and of the retraction:
 
-- **Derivative** (Yamasaki [33], eq. 16): $dF/d\delta$ (Savitzky-Golay filter) fitted with $k = k_{as}\left(1 - e^{-\alpha(\delta - \beta)}\right)$, $k = 0$ before $\beta$. The curve is fitted from 500 nm before the point of contact of the elasticity (negative indentation): $\beta$ is free to be before this point, which is late for this model and moves with the range of the Hertz fit, so $k_{as}$ depends little on that range. $R^2$ is computed after $\beta$ only (the flat part without contact would raise it).
+- **Derivative** (Yamasaki [33], eq. 16): $dF/d\delta$ (Savitzky-Golay filter) fitted with $k = k_{as}\left(1 - e^{-\alpha(\delta - \beta)}\right)$, $k = 0$ before $\beta$. The curve is fitted from 500 nm before the point of contact of the elasticity (negative indentation): $\beta$ is free to be before this point, which is late for this model and moves with the range of the Hertz fit, so $k_{as}$ depends little on that range. The last 3 % of the indentation are not fitted (the filter is not reliable where the piezo turns back). $R^2$ is computed after $\beta$ only (the flat part without contact would raise it).
 - **Force range** (Beauzamy [34]): slope of a linear fit of the force between 75 and 100 % of its maximum.
 
 **Cell geometry**, from the ROI of the cell on the zero-force topography (piezo height before the elasticity):
@@ -324,3 +326,4 @@ Extremely randomized trees [35] (200 trees, all the features at each split, clas
 39. Hochmuth RM, Shao JY, Dai J, Sheetz MP. Deformation and flow of membrane into tethers extracted from neuronal growth cones. *Biophys. J.* 70:358–369 (1996). [doi:10.1016/S0006-3495(96)79577-2](https://doi.org/10.1016/S0006-3495(96)79577-2)
 40. Brochard-Wyart F, Borghi N, Cuvelier D, Nassoy P. Hydrodynamic narrowing of tubes extruded from cells. *Proc. Natl. Acad. Sci. USA* 103:7660–7663 (2006). [doi:10.1073/pnas.0602012103](https://doi.org/10.1073/pnas.0602012103)
 41. Derényi I, Jülicher F, Prost J. Formation and interaction of membrane tubes. *Phys. Rev. Lett.* 88:238101 (2002). [doi:10.1103/PhysRevLett.88.238101](https://doi.org/10.1103/PhysRevLett.88.238101)
+42. Mahaffy RE, Shih CK, MacKintosh FC, Käs J. Scanning probe-based frequency-dependent microrheology of polymer gels and biological cells. *Phys. Rev. Lett.* 85:880–883 (2000). [doi:10.1103/PhysRevLett.85.880](https://doi.org/10.1103/PhysRevLett.85.880)

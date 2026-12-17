@@ -62,7 +62,7 @@ class DetailsWidget(PYAFWidget):
         self.box_stiffness.setLayout(self.VL_box_stiffness)
 
         # Work and rupture_force1
-        self.box_WR1 = QtWidgets.QGroupBox("Work and rupture force")
+        self.box_WR1 = QtWidgets.QGroupBox("Work and detachment force")
         self.VL_box_WR1 = QtWidgets.QVBoxLayout()
         self.VL_WR1_labels = QtWidgets.QVBoxLayout()
         self.VL_box_WR1.addLayout(self.VL_WR1_labels)

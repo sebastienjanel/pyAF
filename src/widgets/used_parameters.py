@@ -58,7 +58,7 @@ class UsedParametersWidget(PYAFWidget):
         # Stiffness when computed by Tomography (see update_widget)
         self.box_elasticity = box_elasticity
         box_visco = QtWidgets.QGroupBox("Viscoelasticity")
-        box_work_and_rupture_force = QtWidgets.QGroupBox("Work and rupture force")
+        box_work_and_rupture_force = QtWidgets.QGroupBox("Work and detachment force")
         box_events = QtWidgets.QGroupBox("Events")
 
         self.fontbold = QtWidgets.QApplication.font()

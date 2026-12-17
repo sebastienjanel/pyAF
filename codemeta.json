@@ -104,12 +104,23 @@
             "type": "schema:Role",
             "contributor": "_:contributor_4",
             "schema:roleName": "Developer"
+        },
+        {
+            "id": "_:contributor_5",
+            "type": "Person",
+            "familyName": "Ciczora",
+            "givenName": "Yann"
+        },
+        {
+            "type": "schema:Role",
+            "contributor": "_:contributor_5",
+            "schema:roleName": "Contributor"
         }
     ],
     "dateCreated": "2014-12-01",
     "dateModified": "2026-12-17",
     "datePublished": "2025-01-20",
-    "description": "pyAF is a Python software to analyze force curves & force maps acquired by atomic force microscopes (Bruker and JPK)",
+    "description": "pyAF is a Python software to analyze force curves & force maps acquired by atomic force microscopes (Bruker, JPK and Nanosurf)",
     "funder": {
         "type": "Organization",
         "name": "Univ. Lille"
