@@ -29,7 +29,7 @@ It reads:
 - Nanosurf: `.nhf` force maps (beta)
 - pyAF projects: `.pyaf`
 
-The formulas and references of all the models are in [docs/models.md](docs/models.md), and the format of the projects (.pyaf) in [docs/file_format.md](docs/file_format.md).
+To start, read the [user guide](docs/user_guide.md). The formulas and references of all the models are in [docs/models.md](docs/models.md), and the format of the projects (.pyaf) in [docs/file_format.md](docs/file_format.md).
 
 This software is governed by the CeCILL license under French law and abiding by the rules of distribution of free software. You can use, modify and/or redistribute the software under the terms of the CeCILL license as circulated by CEA, CNRS and INRIA at the following URL "http://www.cecill.info".
 
