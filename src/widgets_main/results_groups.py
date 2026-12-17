@@ -281,8 +281,6 @@ class ResultsGroupsWidget(PYAFWidget):
             row, col("Group"), gui_tools.FullCellWidget(line_edit))
 
         # Experiment number (empty: order of the replicate in its condition)
-        order = [g.group_id for g in shared.exp.groups_list[1:]
-                 if g.condition == group.condition].index(group.group_id) + 1
         experiment = QtWidgets.QLineEdit()
         experiment.setFont(self.parent.smallfont)
         experiment.setAlignment(QtCore.Qt.AlignCenter)
@@ -291,11 +289,9 @@ class ResultsGroupsWidget(PYAFWidget):
         # The number used is displayed as a typed one (the default: the
         # order of the replicate in its condition, kept until another
         # number is typed)
-        number = getattr(group, "experiment", None)
-        experiment.setText(str(number) if number else str(order))
+        experiment.setText(self.experiment_text(group))
         experiment.editingFinished.connect(
-            lambda r=row, e=experiment, o=order:
-            self.experiment_edited(r, e, o))
+            lambda r=row, e=experiment: self.experiment_edited(r, e))
         self.tableWidget.setCellWidget(
             row, col("Experiment"), gui_tools.FullCellWidget(experiment))
 
@@ -322,10 +318,32 @@ class ResultsGroupsWidget(PYAFWidget):
             "Number of files in the replicate (column Replicate of the "
             "Plots tab)")
 
-    def experiment_edited(self, row, line_edit, order):
+    @staticmethod
+    def default_experiment(group):
+        """Default experiment number of a replicate: its order in its
+        condition (as in the SuperPlots)."""
+        return [g.group_id for g in shared.exp.groups_list[1:]
+                if g.condition == group.condition].index(group.group_id) + 1
+
+    def experiment_text(self, group):
+        """Experiment number used for a replicate (typed or default)."""
+        return str(getattr(group, "experiment", None) or
+                   self.default_experiment(group))
+
+    def update_experiments(self):
+        """Display the experiment numbers used (the default ones change with
+        the conditions)."""
+        for row in range(self.tableWidget.rowCount()):
+            cell = self.tableWidget.cellWidget(row, col("Experiment"))
+            if cell is not None:
+                cell.widget.setText(
+                    self.experiment_text(shared.exp.groups_list[row + 1]))
+
+    def experiment_edited(self, row, line_edit):
         """The experiment number of a replicate was edited (empty or the
         default number, its order in its condition: automatic)."""
         group = shared.exp.groups_list[row + 1]
+        order = self.default_experiment(group)
         text = line_edit.text().strip()
         group.experiment = int(text) if text and int(text) != order \
             else None
@@ -353,6 +371,7 @@ class ResultsGroupsWidget(PYAFWidget):
     def conditions_changed(self, *args):
         """A condition was changed: update the experiment plots tab."""
         self.save_hist_prefs()
+        self.update_experiments()
         widgets_list.widget_results_experiment.update_widget()
 
     def checkbox_clicked(self, name, row):
@@ -492,8 +511,7 @@ class ResultsGroupsWidget(PYAFWidget):
         for item in self.tableWidget.selectionModel().selectedRows():
             group = shared.exp.groups_list[item.row() + 1]
             group.experiment = number
-            cell = self.tableWidget.cellWidget(item.row(), col("Experiment"))
-            cell.widget.setText(str(number) if number else "")
+        self.update_experiments()
         widgets_list.widget_results_experiment.update_widget()
 
     def popUpMenuTableHeader(self, pos):
