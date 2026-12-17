@@ -49,6 +49,7 @@ from ..widgets_main.subwidgets.violin_options import ViolinOptionsWidget
 from ..widgets.events_per_scan import EventsPerScanWidget
 from ..widgets.events_filters import ChangeFilterWidget
 from ..widgets.events_filters import DIST_TOOLTIP, SLOPE_TOOLTIP
+from ..widgets import events_filters
 from ..tools import event_filter_tools
 from ..widgets.dfs import DFSWidget
 from ..widgets.median_time import MedianTimeWidget
@@ -86,10 +87,11 @@ class Columns:
                 self.results_type == "events_per_curve" or \
                 self.results_type == "events_rupture_force" or \
                 self.results_type == "loading_rates":
-            names += ["Slope filter", "Distance filter", "ROI"]
+            names += ["Events", "Slope [nN/nm]", "Distance [nm]", "ROI"]
 
         elif self.results_type == "events_distance":
-            names += ["Slope filter", "Distance filter", "Event(s)", "ROI"]
+            names += ["Events", "Slope [nN/nm]", "Distance [nm]", "Event(s)",
+                      "ROI"]
 
         else:
             names += ["ROI"]
@@ -329,6 +331,11 @@ class ResultsSingleWidget(PYAFWidget):
         # The median vs time window shows the same rows
         if widgets_list.widget_median_time is not None:
             widgets_list.widget_median_time.update_widget()
+        # And the tethers of the DFS window
+        dfs = widgets_list.widget_dfs
+        if dfs is not None and shared.exp.dfs_mode == "single" and \
+                dfs.dfs_type() == "tethers":
+            dfs.update_plot()
 
     def eventFilter(self, obj, event):
         """Redraw the plot when the visible area is resized."""
@@ -365,14 +372,23 @@ class ResultsSingleWidget(PYAFWidget):
         self.tableWidget.setColumnCount(self.columns.len_visible)
         self.tableWidget.setHorizontalHeaderLabels(self.columns.names)
         superplot_tools.set_header_tooltips(self.tableWidget, "plots")
+        # Filters of the events
+        for name, tip in (("Events", event_filter_tools.CLASS_TOOLTIP),
+                          ("Slope [nN/nm]", SLOPE_TOOLTIP),
+                          ("Distance [nm]", DIST_TOOLTIP)):
+            column = self.columns.get_column(name)
+            if column is not None and column.visibility:
+                item = self.tableWidget.horizontalHeaderItem(column.position)
+                if item is not None:
+                    item.setToolTip(tip)
 
         # Set specific column widths
         headers = self.tableWidget.horizontalHeader()
 
         # Widths of the columns (the file names take the remaining space)
         widths = {"CB": 35, "Short name": 170, "Group": 140, "Mean": 90,
-                  "Median": 90, "Sd": 90, "Slope filter": 110,
-                  "Distance filter": 160}
+                  "Median": 90, "Sd": 90, "Events": 85,
+                  "Slope [nN/nm]": 95, "Distance [nm]": 105, "ROI": 70}
         for column in self.columns.list:
             if not column.visibility:
                 continue
@@ -445,9 +461,11 @@ class ResultsSingleWidget(PYAFWidget):
         elif rtype == "events_forces" or rtype == "events_per_curve" or \
                 rtype == "events_rupture_force" or rtype == "loading_rates" \
                 or rtype == "events_distance":
-            self.add_cell_at_pos("Slope filter", row_index)
+            self.add_cell_at_pos("Events", row_index)
 
-            self.add_cell_at_pos("Distance filter", row_index)
+            self.add_cell_at_pos("Slope [nN/nm]", row_index)
+
+            self.add_cell_at_pos("Distance [nm]", row_index)
 
             if rtype == "events_distance":
                 self.add_cell_at_pos("Event(s)", row_index)
@@ -586,11 +604,11 @@ class ResultsSingleWidget(PYAFWidget):
             corr = gui_tools.CenteredCellComboBox(corr_list)
             self.tableWidget.setCellWidget(row_index, column_pos, corr)
 
-        elif name == "Slope filter" or name == "Distance filter":
+        elif name == "Slope [nN/nm]" or name == "Distance [nm]":
             # The filters are changed in a small window (click on the cell)
             button = gui_tools.ClickableCellLabel()
             button.setFont(self.parent.smallfont)
-            filt = "slope" if name == "Slope filter" else "dist_filt"
+            filt = "slope" if name == "Slope [nN/nm]" else "dist_filt"
             tooltip = SLOPE_TOOLTIP if filt == "slope" else DIST_TOOLTIP
             button.setToolTip(tooltip + "\nClick to change it.")
             button.clicked.connect(
@@ -598,6 +616,19 @@ class ResultsSingleWidget(PYAFWidget):
             widget = gui_tools.CenteredCellwidget2([button])
             self.tableWidget.setCellWidget(row_index, column_pos, widget)
             self.update_filter_cells(row_index)
+
+        elif name == "Events":
+            # Class filter of the events (all, bonds or tethers)
+            combo = PYAFComboBox(self, None)
+            combo.setFont(self.parent.smallfont)
+            for item in event_filter_tools.CLASS_FILTERS:
+                combo.addItem(item)
+            combo.setCurrentIndex(getattr(result, "filter_class", 0))
+            combo.setToolTip(event_filter_tools.CLASS_TOOLTIP)
+            combo.activated.connect(
+                lambda index, c=combo: self.class_cell_changed(c, index))
+            self.tableWidget.setCellWidget(
+                row_index, column_pos, gui_tools.CenteredCellComboBox(combo))
 
         elif name == "Event(s)":
             # Event to select (Distance to Joc)
@@ -614,19 +645,41 @@ class ResultsSingleWidget(PYAFWidget):
     def update_filter_cells(self, row_index):
         """Display the filters of a row of the table."""
         result = shared.exp.results_list[row_index]
-        col = self.columns.get_column("Slope filter")
+        col = self.columns.get_column("Slope [nN/nm]")
         if col is not None and col.visibility:
             cell = self.tableWidget.cellWidget(row_index, col.position)
             if cell is not None:
                 cell.items[0].setText(event_filter_tools.slope_filter_text(
-                    result.filter_slope_min, result.filter_slope_max))
-        col = self.columns.get_column("Distance filter")
+                    result.filter_slope_min, result.filter_slope_max,
+                    compact=True))
+        col = self.columns.get_column("Distance [nm]")
         if col is not None and col.visibility:
             cell = self.tableWidget.cellWidget(row_index, col.position)
             if cell is not None:
                 cell.items[0].setText(event_filter_tools.dist_filter_text(
                     result.filter_dist_min, result.filter_dist_max,
-                    result.filter_dist_keep))
+                    result.filter_dist_keep, compact=True))
+        col = self.columns.get_column("Events")
+        if col is not None and col.visibility:
+            cell = self.tableWidget.cellWidget(row_index, col.position)
+            combo = getattr(cell, "list", None)
+            if combo is not None:
+                combo.blockSignals(True)
+                combo.setCurrentIndex(getattr(result, "filter_class", 0))
+                combo.blockSignals(False)
+
+    def class_cell_changed(self, combo, index):
+        """Class filter of a row changed (and of the other selected rows
+        if it is one of them), given to the files of the rows."""
+        position = combo.parentWidget().pos()
+        row = self.tableWidget.indexAt(position).row()
+        selected = [item.row() for item in
+                    self.tableWidget.selectionModel().selectedRows()]
+        rows = selected if row in selected else [row]
+        events_filters.set_rows_class_filter(rows, index)
+        for other in rows:
+            self.update_filter_cells(other)
+        self.schedule_refresh()
 
     def filter_cell_clicked(self, button, filt):
         """Change the filter of the row of the clicked cell (and of the
@@ -750,7 +803,7 @@ class ResultsSingleWidget(PYAFWidget):
                 DFSWidget(self)
                 label = "Dynamic force spectroscopy"
                 widgets_list.widget_dfs.setWindowTitle(label)
-                widgets_list.widget_dfs.resize(600, 420)
+                widgets_list.widget_dfs.resize(640, 720)
                 widgets_list.widget_dfs.show()
             else:
                 widgets_list.widget_dfs.update_widget()
@@ -818,7 +871,8 @@ class ResultsSingleWidget(PYAFWidget):
         if what == "BT_dfs" or what == "all":
             found = False
             for data in shared.exp.list:
-                if data.loading_rates_calculated:
+                # Bonds (loading rates) or tethers (events)
+                if data.loading_rates_calculated or data.events_calculated:
                     found = True
 
             if found:

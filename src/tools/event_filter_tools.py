@@ -30,7 +30,8 @@
 
 
 
-"""Filters of the events, by distance from the jump of contact and by slope.
+"""Filters of the events, by class (bonds or tethers), by distance from the
+jump of contact and by slope.
 
 Each file has the filters of the Results tab (attributes events_results_*
 of the dataset) and each row of the Plots table has its own filters
@@ -41,15 +42,62 @@ of contact (in nm, positive away from the surface), or keeps only them.
 The slope filter keeps only the events whose slope is between two values.
 A filter is off when its maximum is not larger than its minimum (0 and 0 by
 default).
+
+The class of each event is found when the events are computed (see
+events_tools.event_classes): the slope of the line fitted before the
+rupture (side of the surface) is compared with the slope of the baseline
+(free cantilever, after the last event). A tether has the slope of the
+baseline (plateau of force); a bond has a loading slope. The class
+filter keeps all the events, the bonds, or the tethers: only the last event
+of the curve (the farthest from the surface), when it is a tether (the
+force of the last step is the one of a single tether).
 """
+
+# Classes of the events (stored with the events)
+UNDETERMINED = 0
+BOND = 1
+TETHER = 2
+CLASS_NAMES = {UNDETERMINED: "Undetermined", BOND: "Bond", TETHER: "Tether"}
+
+# Choices of the class filter
+CLASS_FILTERS = ("All", "Bonds", "Tethers")
+ALL, BONDS, TETHERS = range(3)
+
+CLASS_TOOLTIP = (
+    "Events kept by their class:\n"
+    "All: all the events.\n"
+    "Bonds: events with a loading slope on the side of the surface "
+    "(unbinding of bonds, adhesion),\nas used by dynamic force "
+    "spectroscopy.\n"
+    "Tethers: the last event of the curve, if its slope before the rupture "
+    "is the one of the free cantilever\n(plateau of force), within 3 "
+    "standard errors of the fits.\n"
+    "The slope and distance filters apply too.")
+
+
+def keep_class(class_filter, event_class, index):
+    """True if the event passes the class filter.
+
+    index is the position of the event in the events of its curve (0: the
+    last one, the farthest from the surface).
+    """
+    if class_filter == BONDS:
+        return event_class == BOND
+    if class_filter == TETHERS:
+        return index == 0 and event_class == TETHER
+    return True
 
 
 def keep_event(distance, slope, dist_min, dist_max, dist_keep,
-               slope_min, slope_max):
+               slope_min, slope_max, class_filter=ALL, event_class=None,
+               index=0):
     """True if the event passes the filters.
 
     distance is the distance of the event from the jump of contact (nm).
     """
+    if not keep_class(class_filter, event_class, index):
+        return False
+
     if slope_max > slope_min:
         if slope < slope_min or slope > slope_max:
             return False
@@ -66,18 +114,25 @@ def format_number(value):
     return "{:g}".format(value)
 
 
-def dist_filter_text(dist_min, dist_max, dist_keep):
-    """Short description of a distance filter."""
+def dist_filter_text(dist_min, dist_max, dist_keep, compact=False):
+    """Short description of a distance filter (compact: for the Plots
+    table, in nm, the removed range after ✕)."""
     if dist_max <= dist_min:
         return "None"
+    if compact:
+        return ("" if dist_keep else "✕ ") + format_number(dist_min) + \
+            "–" + format_number(dist_max)
     action = "Keep only" if dist_keep else "Remove"
     return action + " " + format_number(dist_min) + "–" + \
         format_number(dist_max) + " nm"
 
 
-def slope_filter_text(slope_min, slope_max):
-    """Short description of a slope filter."""
+def slope_filter_text(slope_min, slope_max, compact=False):
+    """Short description of a slope filter (compact: without the unit, for
+    the Plots table)."""
     if slope_max <= slope_min:
         return "None"
+    if compact:
+        return format_number(slope_min) + "–" + format_number(slope_max)
     return format_number(slope_min) + "–" + format_number(slope_max) + \
         " nN/nm"

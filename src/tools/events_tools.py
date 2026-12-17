@@ -42,6 +42,16 @@ event is detected.
 
 import numpy
 from . import math_tools
+from .event_filter_tools import UNDETERMINED, BOND, TETHER
+
+# Tether: slopes on both sides of the step within this number of standard
+# errors (see event_classes)
+TETHER_SIGMAS = 3.0
+# Minimum number of points of each fit to classify an event
+CLASS_MIN_POINTS = 5
+# Tether: the slopes must be precise enough to tell a plateau from a rise of
+# this fraction of the step over the fitted window (see event_classes)
+STEP_FRACTION = 0.5
 
 
 def apply_kernel(kernel, curve_y, mode=None):
@@ -624,3 +634,111 @@ def get_convolution_curve(curve_y, kernel_size):
     normalized_curve = normalize_convolution(curve)
 
     return normalized_curve
+
+
+def slope_error(x, y, coeffs):
+    """Standard error of the slope of a line fitted on the points x, y.
+
+    The noise of the curves is correlated (filters of the AFM, smoothing):
+    the number of points is reduced to an effective number from the
+    correlation of neighbouring residuals (lag 1, rho):
+    n_eff = n (1 - rho) / (1 + rho). None if there are too few points.
+    """
+    x = numpy.asarray(x, float)
+    y = numpy.asarray(y, float)
+    n = len(x)
+    if n < CLASS_MIN_POINTS:
+        return None
+    residuals = y - numpy.polyval(coeffs, x)
+    spread = numpy.sum((x - x.mean()) ** 2)
+    if spread <= 0:
+        return None
+    variance = numpy.sum(residuals ** 2) / (n - 2)
+    rho = 0.0
+    if variance > 0:
+        rho = numpy.sum(residuals[1:] * residuals[:-1]) / \
+            numpy.sum(residuals ** 2)
+        rho = min(max(rho, 0.0), 0.95)
+    inflation = (1 + rho) / (1 - rho)
+    return float(numpy.sqrt(variance / spread * inflation))
+
+
+def fit_window(curve_x, curve_y, segment):
+    """Line fitted on a window of the curve: (coefficients, standard error
+    of the slope, width of the window), None if too few points."""
+    x, y = curve_x[segment], curve_y[segment]
+    if len(x) < CLASS_MIN_POINTS or not numpy.all(numpy.isfinite(y)):
+        return None
+    coeffs = numpy.polyfit(x, y, 1)
+    error = slope_error(x, y, coeffs)
+    if error is None:
+        return None
+    return coeffs, error, abs(x[-1] - x[0])
+
+
+def event_classes(curve, positions, fit_size, step=3):
+    """Class of each event (event_filter_tools: BOND, TETHER or
+    UNDETERMINED) from lines fitted around the steps.
+
+    positions are the (start, middle, stop) indexes of the events (in
+    increasing order). Each line is fitted on fit_size points, from step
+    points of the middle of the event, without the points of the
+    neighbouring events (the fits of the force, find_fits_around_middle_pos,
+    are shortened where the curve comes back to the force before the event:
+    too short for the slopes).
+
+    The retraction goes from the far end to the surface: the line on the
+    right of an event is before the rupture (side of the surface), and the
+    line on the left of the last event (index 0) is the free cantilever
+    (baseline). A tether pulls with a constant force: before its rupture the
+    slope is the one of the baseline (the tilt and the hydrodynamic drag
+    are the same, and cancel in the difference). A bond is loaded before
+    its rupture: the slopes differ (an event in the middle of a loading,
+    with the same slope on both sides, is a bond too).
+    The test uses the standard errors of the two slopes (slope_error):
+    bond if |before - baseline| > TETHER_SIGMAS * sqrt(err_before² +
+    err_baseline²); otherwise a tether if this limit times the width of the
+    windows is at most STEP_FRACTION of the force of the step (a rise of
+    half the step before the rupture would have been seen). Undetermined
+    if the slopes are too noisy for this, or if a line has fewer than
+    CLASS_MIN_POINTS points.
+    """
+    curve_x = numpy.asarray(curve[0], float)
+    curve_y = numpy.asarray(curve[1], float)
+    size = len(curve_y)
+    length = max(int(fit_size), CLASS_MIN_POINTS)
+    middles = [int(position[1]) for position in positions]
+
+    # Lines on both sides of each event
+    sides = []
+    for k, middle in enumerate(middles):
+        low = middles[k - 1] + step if k > 0 else 0
+        high = middles[k + 1] - step if k < len(middles) - 1 else size
+        sides.append((
+            fit_window(curve_x, curve_y, slice(
+                max(middle - step - length, low), middle - step)),
+            fit_window(curve_x, curve_y, slice(
+                middle + step, min(middle + step + length, high)))))
+
+    # Baseline: after the rupture of the last event
+    baseline = sides[0][0] if sides else None
+
+    classes = []
+    for k, middle in enumerate(middles):
+        after, before = sides[k]
+        if baseline is None or after is None or before is None:
+            classes.append(UNDETERMINED)
+            continue
+        limit = TETHER_SIGMAS * numpy.hypot(before[1], baseline[1])
+        if abs(before[0][0] - baseline[0][0]) > limit:
+            classes.append(BOND)
+            continue
+        # Slope of the baseline: a tether if a rise of STEP_FRACTION of the
+        # step over the window would have been seen (else too noisy)
+        x_middle = curve_x[middle]
+        step_force = abs(numpy.polyval(after[0], x_middle) -
+                         numpy.polyval(before[0], x_middle))
+        width = (before[2] + baseline[2]) / 2
+        precise = limit * width <= STEP_FRACTION * step_force
+        classes.append(TETHER if precise else UNDETERMINED)
+    return classes

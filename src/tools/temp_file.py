@@ -269,6 +269,7 @@ class TempFile:
             self.cp_node(st2 + "events_positions_stop", st1)
             self.cp_node(st2 + "events_forces", st1)
             self.cp_node(st2 + "events_slopes", st1)
+            self.cp_node(st2 + "events_classes", st1)
             self.cp_node(st2 + "events_jocs2_indices", st1)
             self.cp_node(st2 + "events_jocs2_real", st1)
             self.cp_node(st2 + "events_forces_distance", st1)
@@ -396,6 +397,7 @@ class TempFile:
             self.file.remove_node(st + "/results/events_positions_stop")
             self.file.remove_node(st + "/results/events_forces")
             self.file.remove_node(st + "/results/events_slopes")
+            self.file.remove_node(st + "/results/events_classes")
             self.file.remove_node(st + "/results/events_jocs2_indices")
             self.file.remove_node(st + "/results/events_jocs2_real")
             self.file.remove_node(st + "/results/events_forces_distance")
@@ -541,6 +543,15 @@ class TempFile:
                 st,
                 "events_slopes",
                 ty_fl,
+                expectedrows=5 *
+                dt.nbr_pixels_x *
+                dt.nbr_pixels_y,
+                filters=comp)
+            # Class of each event (tools.event_filter_tools: bond, tether)
+            fi.create_vlarray(
+                st,
+                "events_classes",
+                ty_int,
                 expectedrows=5 *
                 dt.nbr_pixels_x *
                 dt.nbr_pixels_y,

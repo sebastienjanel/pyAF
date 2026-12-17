@@ -51,6 +51,7 @@ import tifffile
 
 from .. import shared
 from ..tools import dfs_tools
+from ..tools import event_filter_tools
 from ..tools import map_values
 from ..compute_tools import microrheology
 from ..tools import params_export
@@ -306,6 +307,18 @@ def get_r_tables(row, data):
 
     curves = merge_tables(curve_tables, CURVE_KEYS)
     events = merge_tables(event_tables, CURVE_KEYS + ["event"])
+    if events is not None and "events_forces" in events.columns:
+        # Class of the events (bond, tether; not for the lines of the
+        # breakthroughs), x_pos, y_pos and event from 1
+        classes = data.events_classes
+        events["event_class"] = [
+            event_filter_tools.CLASS_NAMES.get(
+                int(classes[x - 1][y - 1][event - 1]))
+            if pd.notna(force) and event - 1 < len(classes[x - 1][y - 1])
+            else None
+            for x, y, event, force in zip(
+                events["x_pos"], events["y_pos"], events["event"],
+                events["events_forces"])]
     row_stats = pd.concat(stats, axis=1) if stats else pd.DataFrame([{}])
     return curves, events, row_stats
 
@@ -432,6 +445,55 @@ def export_dfs_fits(path, mode=None):
         path, "DFS fits", rows=dfs_rows(mode),
         options={"dfs": {"points_from": "files" if mode == "single"
                          else "speeds"}})
+    return [path, points_path, json_path]
+
+
+def export_tether_fits(path, mode=None):
+    """Tethers fits of the DFS window (force vs retraction speed) of the
+    Plots tab (mode "single") or of the Replicates tab ("groups"): model,
+    parameters with their standard errors, R2, and their points
+    (_points.csv). Returns the written files, empty without fit."""
+    mode = mode or shared.exp.dfs_mode
+    fits = dfs_tools.get_tether_fits(mode)
+    if not fits:
+        return []
+    path = csv_path(path)
+    lines, points = [], []
+    for number, fit in enumerate(fits, start=1):
+        hochmuth = fit["model"] == "hochmuth"
+        kappa = fit.get("kappa")
+        lines.append({
+            "fit": number,
+            "model": dfs_tools.TETHER_MODELS[fit["model"]][0],
+            "points_from": "files" if mode == "single" else "replicates",
+            "nbr_points": fit["nbr_points"], "nbr_tethers": fit["nbr_events"],
+            "f0_N": fit["f0"] * 1e-12, "f0_se_N": fit["sf0"] * 1e-12,
+            # pN s/um = 1e-6 N s/m
+            "eta_eff_N_s_m": fit["eta"] * 1e-6 if hochmuth else "",
+            "eta_eff_se_N_s_m": fit["seta"] * 1e-6 if hochmuth else "",
+            # pN^3 s/um = 1e-30 N^3 s/m
+            "a_N3_s_m": "" if hochmuth else fit["a"] * 1e-30,
+            "a_se_N3_s_m": "" if hochmuth else fit["sa"] * 1e-30,
+            "kappa_J": kappa if kappa else "",
+            "tension_N_m": fit.get("sigma", ""),
+            "radius_m": fit.get("radius", ""),
+            "r2": fit["r2"]})
+        quartiles = fit.get("points_f_q", [])
+        for k, (v, f) in enumerate(zip(fit["points_v"], fit["points_f"])):
+            point = {"fit": number, "speed_m_s": v * 1e-6,
+                     "force_N": f * 1e-12}
+            if k < len(quartiles):
+                point["force_q25_N"] = quartiles[k][0] * 1e-12
+                point["force_q75_N"] = quartiles[k][1] * 1e-12
+            points.append(point)
+    write_rows(path, lines)
+    points_path = path[:-4] + "_points.csv"
+    keys = max(points, key=len).keys()
+    write_rows(points_path, [{k: p.get(k, "") for k in keys} for p in points])
+    json_path = params_export.write_sidecar(
+        path, "Tethers fits", rows=dfs_rows(mode),
+        options={"tethers": {"points_from": "files" if mode == "single"
+                             else "replicates"}})
     return [path, points_path, json_path]
 
 
@@ -602,6 +664,9 @@ def export_all(folder):
     for mode, name in (("single", "dfs_fits_files.csv"),
                        ("groups", "dfs_fits_speeds.csv")):
         files += export_dfs_fits(os.path.join(folder, name), mode)
+    for mode, name in (("single", "tether_fits_files.csv"),
+                       ("groups", "tether_fits_replicates.csv")):
+        files += export_tether_fits(os.path.join(folder, name), mode)
     maps = os.path.join(folder, "maps")
     figures = os.path.join(folder, "figures")
     os.makedirs(maps, exist_ok=True)

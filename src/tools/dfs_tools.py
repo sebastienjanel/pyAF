@@ -451,3 +451,200 @@ def get_fits(mode):
     """The fits of the plots tab (mode "single") or of the grouped plots tab
     (mode "groups")."""
     return getattr(shared.exp, "list_dfs_" + mode + "_fits")
+
+
+# Tethers ####################################################################
+#
+# Membrane tethers pulled at a constant speed v (the retraction speed: on a
+# plateau of force the cantilever does not bend). The force of a tether is
+# the force of the last step of the curves classified as tethers
+# (event_filter_tools.TETHERS):
+# - Hochmuth et al. (Biophys J 1996), small speeds: f = f0 + 2 pi eta_eff v,
+#   eta_eff: effective viscosity (membrane and its friction on the
+#   cytoskeleton);
+# - Brochard-Wyart et al. (PNAS 2006), larger speeds: f^3 - f f0^2 = a v
+#   (f ~ v^(1/3) at large speeds), a depends on the bending rigidity and on
+#   the viscosity;
+# - the static force f0 = 2 pi sqrt(2 kappa sigma) gives the tension
+#   sigma = f0^2 / (8 pi^2 kappa) and the radius of the tether
+#   R = 2 pi kappa / f0, with the bending rigidity kappa given by the user.
+# The points are the median forces of the tethers of each file (or
+# replicate), at its retraction speed.
+
+TETHER_MODELS = {"hochmuth": ("Hochmuth", "median"),
+                 "brochard": ("Brochard-Wyart", "median")}
+
+
+def tether_items(mode):
+    """The files (mode "single") or replicates (mode "groups") ticked in
+    their table, with the forces of their tethers [pN] (classified tethers,
+    with the slope and distance filters of the rows) and their retraction
+    speed [um/s]: list of (name, forces, speed, color, number of files
+    without speed)."""
+    from ..experiment import get_short_name
+    from . import event_filter_tools
+    from .results_sorting import GetResults
+
+    def forces_of(row):
+        util = GetResults()
+        util.class_override = event_filter_tools.TETHERS
+        values = util.get_results_single(
+            result_id=row, force_type="events_forces")[0]
+        values = numpy.asarray(values, dtype=float).ravel()
+        return values[numpy.isfinite(values) & (values > 0)]
+
+    results = shared.exp.results_list
+    if mode == "groups":
+        items = [(group.name, group.color,
+                  [row for row, res in enumerate(results)
+                   if res.group == group.group_id])
+                 for group in shared.exp.groups_list[1:] if group.display]
+    else:
+        items = [(get_short_name(res), res.color, [row])
+                 for row, res in enumerate(results) if res.display]
+
+    result = []
+    for name, color, rows in items:
+        forces, speeds, no_speed = [], [], 0
+        for row in rows:
+            data = shared.exp.list[results[row].data_id]
+            if not data.events_calculated:
+                continue
+            speed = data.retraction_velocity
+            if not speed:
+                no_speed += 1
+                continue
+            forces.append(forces_of(row))
+            speeds.append(float(speed) * 1e-3)  # nm/s -> um/s
+        if not speeds:
+            if no_speed:
+                result.append((name, numpy.array([]), numpy.nan, color,
+                               no_speed))
+            continue
+        result.append((name, numpy.concatenate(forces),
+                       float(numpy.median(speeds)), color, no_speed))
+    return result
+
+
+def tether_points(mode):
+    """Points of the tethers fit: speed [um/s], median force [pN], its
+    quartiles and the number of tethers of each displayed item with
+    tethers; the number of items without speed."""
+    speeds, forces, quartiles, counts, no_speed = [], [], [], [], 0
+    for _, values, speed, _, missing in tether_items(mode):
+        no_speed += missing
+        if values.size == 0 or not numpy.isfinite(speed):
+            continue
+        speeds.append(speed)
+        forces.append(numpy.median(values))
+        quartiles.append(numpy.percentile(values, [25, 75]))
+        counts.append(values.size)
+    return (numpy.array(speeds), numpy.array(forces), numpy.array(quartiles),
+            numpy.array(counts, dtype=int), no_speed)
+
+
+def brochard_force(v, f0, a):
+    """Force [pN] of Brochard-Wyart: the root f >= f0 of
+    f^3 - f0^2 f - a v = 0 (v in um/s, a in pN^3 s/um)."""
+    v = numpy.atleast_1d(numpy.asarray(v, dtype=float))
+    forces = numpy.empty_like(v)
+    for k, speed in enumerate(v):
+        roots = numpy.roots([1.0, 0.0, -f0 ** 2, -a * speed])
+        real = roots[numpy.abs(roots.imag) < 1e-9 * max(1.0, f0)].real
+        forces[k] = real.max() if real.size else numpy.nan
+    return forces
+
+
+def tether_force(fit_result, v):
+    """Force [pN] of a tethers fit at the speeds v [um/s]."""
+    v = numpy.asarray(v, dtype=float)
+    if fit_result["model"] == "hochmuth":
+        return fit_result["f0"] + 2 * numpy.pi * fit_result["eta"] * v
+    return brochard_force(v, fit_result["f0"], fit_result["a"])
+
+
+def new_tether_fit(mode, model="hochmuth", kappa=None):
+    """Fit of the median forces of the tethers vs the retraction speed.
+    kappa: bending rigidity [J] (None: no tension nor radius). Returns the
+    fit, or an error message."""
+    speeds, forces, quartiles, counts, no_speed = tether_points(mode)
+    what = "replicates" if mode == "groups" else "files"
+    needed = 2 if model == "hochmuth" else 3
+    if len(speeds) < needed:
+        text = ("At least " + str(needed) + " points are needed: display "
+                "(tick) " + str(needed) + " " + what + " with tethers "
+                "(events computed, last step classified as a tether).")
+        if no_speed:
+            text += ("\n" + str(no_speed) + " files without retraction "
+                     "speed in their header.")
+        return text
+    if numpy.ptp(speeds) == 0:
+        return ("The points have the same retraction speed: the force must "
+                "be measured at several speeds.")
+
+    ss_tot = float(numpy.sum((forces - forces.mean()) ** 2))
+    n = len(speeds)
+    result = {"type": "tethers", "model": model}
+    if model == "hochmuth":
+        slope, f0 = numpy.polyfit(speeds, forces, 1)
+        residuals = forces - (f0 + slope * speeds)
+        sxx = numpy.sum((speeds - speeds.mean()) ** 2)
+        if n > 2:
+            s2 = numpy.sum(residuals ** 2) / (n - 2)
+            s_slope = numpy.sqrt(s2 / sxx)
+            s_f0 = numpy.sqrt(s2 * (1.0 / n + speeds.mean() ** 2 / sxx))
+        else:
+            s_slope = s_f0 = numpy.nan
+        sse = float(numpy.sum(residuals ** 2))
+        result.update({"f0": f0, "sf0": s_f0,
+                       "eta": slope / (2 * numpy.pi),
+                       "seta": s_slope / (2 * numpy.pi)})
+    else:
+        # Start: f0 from the line, a from the points
+        _, f0_start = numpy.polyfit(speeds, forces, 1)
+        f0_start = float(numpy.clip(f0_start, 0.05 * forces.min(),
+                                    0.95 * forces.min()))
+        a_start = float(numpy.median(
+            (forces ** 3 - forces * f0_start ** 2) / speeds))
+        a_start = max(a_start, 1e-12)
+
+        def function(v, f0, log_a):
+            return brochard_force(v, f0, 10 ** log_a)
+
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                params, cov = optimize.curve_fit(
+                    function, speeds, forces,
+                    p0=[f0_start, numpy.log10(a_start)],
+                    bounds=([0.0, -12.0], [float(forces.max()), 15.0]),
+                    maxfev=20000)
+        except (RuntimeError, ValueError):
+            return "The fit of the model did not converge."
+        errors = numpy.sqrt(numpy.diag(cov)) \
+            if n > 2 and numpy.all(numpy.isfinite(cov)) \
+            else numpy.full(2, numpy.nan)
+        a = 10 ** params[1]
+        sse = float(numpy.sum((forces - function(speeds, *params)) ** 2))
+        result.update({"f0": params[0], "sf0": errors[0], "a": a,
+                       "sa": a * numpy.log(10) * errors[1]})
+
+    result["r2"] = 1 - sse / ss_tot if ss_tot > 0 else numpy.nan
+    result["kappa"] = kappa
+    if kappa and result["f0"] > 0:
+        f0 = result["f0"] * 1e-12
+        # Tension [N/m] and radius [m] of the tethers
+        result["sigma"] = f0 ** 2 / (8 * numpy.pi ** 2 * kappa)
+        result["radius"] = 2 * numpy.pi * kappa / f0
+    result.update({
+        "nbr_points": n, "nbr_events": int(counts.sum()),
+        "nbr_no_speed": no_speed, "points_v": speeds.tolist(),
+        "points_f": forces.tolist(), "points_f_q": quartiles.tolist(),
+        "display": True})
+    return result
+
+
+def get_tether_fits(mode):
+    """The tethers fits of the plots tab (mode "single") or of the
+    replicates tab (mode "groups")."""
+    return getattr(shared.exp, "list_tethers_" + mode + "_fits")

@@ -205,6 +205,10 @@ class GetResults:
 
         self.filter_slope_min = None
         self.filter_slope_max = None
+        self.filter_class = 0
+        # Class filter used instead of the one of the file or of the row
+        # (tethers of the DFS window)
+        self.class_override = None
 
     def load_data(self, data_id=None, result_id=None):
         """Define some variables."""
@@ -217,9 +221,13 @@ class GetResults:
 
             self.filter_slope_min = self.data.events_results_filter_slope_min
             self.filter_slope_max = self.data.events_results_filter_slope_max
+            self.filter_class = self.data.events_results_filter_class
 
             self.roi_id = 0  # No Roi
             self.slice_nbr = 0  # No slice
+
+            if self.class_override is not None:
+                self.filter_class = self.class_override
 
         elif data_id is None and result_id is not None:
             result = shared.exp.results_list[result_id]
@@ -231,11 +239,16 @@ class GetResults:
 
             self.filter_slope_min = result.filter_slope_min
             self.filter_slope_max = result.filter_slope_max
+            # Rows of the projects saved before the class filter: all
+            self.filter_class = getattr(result, "filter_class", 0)
 
             self.slice_nbr = result.slice
             self.roi_id = result.roi
             self.corr = result.sub_type
             self.select = result.dist_to_joc
+
+            if self.class_override is not None:
+                self.filter_class = self.class_override
 
     def get_results_single(
             self, data_id=None, result_id=None, force_type=None):
@@ -852,20 +865,25 @@ class GetResults:
         event_pos = self.data.events_positions_middle[i][j]
         dist_to_joc = self.data.events_forces_distance[i][j]
         slopes = self.data.events_slopes[i][j]
+        classes = self.data.events_classes[i][j]
 
         # Make sure positions are integers.
         event_pos = event_pos.astype("uint32")
 
+        def keep(z):
+            """True if the event z of the curve passes the filters."""
+            return self.filter_event(
+                re[0][event_pos[z]], slopes[z], classes[z], z)
+
         if type_of_data == "kept_events":
             # Indexes of the events kept by the filters
-            return [z for z in range(len(forces))
-                    if self.filter_event(re[0][event_pos[z]], slopes[z])]
+            return [z for z in range(len(forces)) if keep(z)]
 
         if type_of_data == "events_per_curve":
             nbr_events = 0
 
             for z in range(len(forces)):
-                if self.filter_event(re[0][event_pos[z]], slopes[z]):
+                if keep(z):
                     nbr_events += 1
 
             return nbr_events
@@ -874,7 +892,7 @@ class GetResults:
             resforces = []
 
             for z in range(len(forces)):
-                if self.filter_event(re[0][event_pos[z]], slopes[z]):
+                if keep(z):
                     resforces.append(forces[z])
 
             return resforces
@@ -883,7 +901,7 @@ class GetResults:
             force = 0
             for z in range(len(forces)):
                 if forces[z] > force:
-                    if self.filter_event(re[0][event_pos[z]], slopes[z]):
+                    if keep(z):
                         force = forces[z]
 
             return force
@@ -894,13 +912,13 @@ class GetResults:
             if self.select == 0:
                 # All
                 for z in range(len(dist_to_joc)):
-                    if self.filter_event(re[0][event_pos[z]], slopes[z]):
+                    if keep(z):
                         result.append(dist_to_joc[z])
 
             elif self.select == 1:
                 # Last one
                 for z in range(len(dist_to_joc)):
-                    if self.filter_event(re[0][event_pos[z]], slopes[z]):
+                    if keep(z):
                         result.append(dist_to_joc[z])
                 if result:
                     result = [result[0]]
@@ -912,7 +930,7 @@ class GetResults:
             result_lr = []
 
             for z in range(len(self.data.events_forces[i][j])):
-                if self.filter_event(re[0][event_pos[z]], slopes[z]):
+                if keep(z):
                     result_forces.append(self.data.events_forces[i][j][z])
                     result_lr.append(self.data.loading_rates[i][j][z])
 
@@ -960,15 +978,17 @@ class GetResults:
 
         return array
 
-    def filter_event(self, pos, slope):
+    def filter_event(self, pos, slope, event_class=None, index=0):
         """Cheks if an event on the curve can be kept or not.
 
         pos is the position of the event on the distance axis of the curve
         (negative: the events are situated before the joc2 == 0).
 
-        slope is the value of the slope of the fit next to the event.
+        slope is the value of the slope of the fit next to the event,
+        event_class its class and index its position in the events of the
+        curve (0: the last one).
         """
         return event_filter_tools.keep_event(
             -pos, slope, self.filter_dist_min, self.filter_dist_max,
             self.filter_dist_keep, self.filter_slope_min,
-            self.filter_slope_max)
+            self.filter_slope_max, self.filter_class, event_class, index)

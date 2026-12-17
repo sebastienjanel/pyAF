@@ -228,6 +228,11 @@ class ResultsGroupsWidget(PYAFWidget):
         if self.MPL_canva.size() != QtCore.QSize(width, height):
             self.MPL_canva.resize(width, height)
         self.MPL_canva.update_plot()
+        # The tethers of the DFS window show the same replicates
+        dfs = widgets_list.widget_dfs
+        if dfs is not None and shared.exp.dfs_mode == "groups" and \
+                dfs.dfs_type() == "tethers":
+            dfs.update_plot()
 
     def eventFilter(self, obj, event):
         """Redraw the plot when the visible area is resized."""
@@ -386,7 +391,7 @@ class ResultsGroupsWidget(PYAFWidget):
                 DFSWidget(self)
                 label = "Dynamic force spectroscopy"
                 widgets_list.widget_dfs.setWindowTitle(label)
-                widgets_list.widget_dfs.resize(600, 420)
+                widgets_list.widget_dfs.resize(640, 720)
                 widgets_list.widget_dfs.show()
             else:
                 widgets_list.widget_dfs.update_widget()
@@ -416,8 +421,9 @@ class ResultsGroupsWidget(PYAFWidget):
                 self.sds_labels[row].setText(texts[2])
 
         if what == "BT_dfs" or what == "all":
-            found = any(data.loading_rates_calculated
-                        for data in shared.exp.list)
+            # Bonds (loading rates) or tethers (events)
+            found = any(data.loading_rates_calculated or
+                        data.events_calculated for data in shared.exp.list)
             self.BT_dfs.setEnabled(found)
 
     def add_group(self):

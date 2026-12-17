@@ -282,6 +282,11 @@ class Experiment:
         self.dfs_mode = "single"
         self.list_dfs_single_fits = []
         self.list_dfs_groups_fits = []
+        # Fits of the tethers (force vs retraction speed, see dfs_tools)
+        self.list_tethers_single_fits = []
+        self.list_tethers_groups_fits = []
+        # Kind of events of the DFS window: "bonds" or "tethers"
+        self.dfs_type = "bonds"
 
         # Units
         self.infowidget_threshold_units = "nN"
@@ -537,6 +542,7 @@ def add_result(unique_id, name):
         result.filter_dist_keep = data.events_results_filter_dist_keep
         result.filter_slope_min = data.events_results_filter_slope_min
         result.filter_slope_max = data.events_results_filter_slope_max
+        result.filter_class = data.events_results_filter_class
 
         # Set the color. Go through the list and determine a color
         # periodically.
@@ -591,6 +597,9 @@ class Result:
         # Event filtering by slope of the fit next to the event
         self.filter_slope_min = 0
         self.filter_slope_max = 0
+
+        # Class filter (tools.event_filter_tools: ALL, BONDS, TETHERS)
+        self.filter_class = 0
 
         self.roi = 0  # 0 = no ROI
         self.dist_to_joc = 0

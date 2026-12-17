@@ -53,6 +53,8 @@ from ..widgets.profiles import ProfileWidget
 from ..widgets.details import DetailsWidget
 from ..widgets.roi_manager import open_roi_manager
 from ..widgets.events_filters import ChangeFilterWidget
+from ..widgets import events_filters
+from ..tools import event_filter_tools
 from ..widgets.used_parameters import UsedParametersWidget
 from ..plots.plot_main import MainPlot
 from ..plots.PYAFPlot import PYAFPlot, curve_type_available
@@ -414,12 +416,25 @@ class ResultsWidget(PYAFWidget):
             "end of the jump, with Fb and the jump (Breakthrough tab of the "
             "Compute tab)")
 
-        # Events
-        self.BT_group_events = PYAFButtonGroup(self, "button_group_events")
-        self.RBT_events_none = QtWidgets.QRadioButton("None")
-        self.RBT_events_annotations = QtWidgets.QRadioButton("Annotations")
-        self.BT_group_events.addButton(self.RBT_events_none, 0)
-        self.BT_group_events.addButton(self.RBT_events_annotations, 1)
+        # Events: class filter of the file, annotations of the curve
+        self.list_events_class = PYAFComboBox(self, "list_events_class")
+        for name in event_filter_tools.CLASS_FILTERS:
+            self.list_events_class.addItem(name)
+        self.list_events_class.fit_to_contents()
+        self.list_events_class.setToolTip(
+            event_filter_tools.CLASS_TOOLTIP +
+            "\nFilter of this file (maps and Plots tab).")
+        self.LB_events_class = QtWidgets.QLabel("Events:")
+        self.LB_events_class.setToolTip(self.list_events_class.toolTip())
+        self.HL_events_class = QtWidgets.QHBoxLayout()
+        self.HL_events_class.setContentsMargins(0, 0, 0, 0)
+        self.HL_events_class.addWidget(self.LB_events_class)
+        self.HL_events_class.addWidget(self.list_events_class)
+        self.HL_events_class.addStretch(1)
+        self.CB_events_annotations = PYAFCheckBox(
+            self, "checkbox_events_annotations", "Annotations")
+        self.CB_events_annotations.setToolTip(
+            "Force and slope of each event written on the curve")
         self.CB_events_filter_dist = PYAFCheckBox(
             self, "checkbox_events_filter_dist", "Distance filter")
         self.CB_events_filter_dist.setToolTip(
@@ -456,8 +471,8 @@ class ResultsWidget(PYAFWidget):
         self.GL_curves_options.addWidget(self.CB_surface, 2, 2)
         self.GL_curves_options.addWidget(self.CB_force, 3, 2)
         # Col 4
-        self.GL_curves_options.addWidget(self.RBT_events_none, 0, 3)
-        self.GL_curves_options.addWidget(self.RBT_events_annotations, 1, 3)
+        self.GL_curves_options.addLayout(self.HL_events_class, 0, 3)
+        self.GL_curves_options.addWidget(self.CB_events_annotations, 1, 3)
         self.GL_curves_options.addWidget(self.CB_events_filter_dist, 2, 3)
         self.GL_curves_options.addWidget(self.CB_events_display_joc, 3, 3)
         self.GL_curves_options.addWidget(self.CB_events_display_fit_joc, 4, 3)
@@ -834,11 +849,11 @@ class ResultsWidget(PYAFWidget):
             self.CB_events_display_fit_joc.setChecked(
                 data.events_results_display_fit_joc)
 
-            # Display some results for the events
-            if data.events_results_display_annotations == 0:
-                self.RBT_events_none.setChecked(True)
-            elif data.events_results_display_annotations == 1:
-                self.RBT_events_annotations.setChecked(True)
+            # Class filter and annotations of the events
+            self.list_events_class.setCurrentIndex(
+                data.events_results_filter_class)
+            self.CB_events_annotations.setChecked(
+                bool(data.events_results_display_annotations))
 
             tp = data.display_curve_type
             dtr = data.display_trace_retrace
@@ -899,8 +914,8 @@ class ResultsWidget(PYAFWidget):
                         self.CB_surface.setEnabled(True)
                         self.CB_force.setEnabled(True)
                     if data.events_calculated:
-                        self.RBT_events_none.setEnabled(True)
-                        self.RBT_events_annotations.setEnabled(True)
+                        self.list_events_class.setEnabled(True)
+                        self.CB_events_annotations.setEnabled(True)
                         self.CB_events_filter_dist.setEnabled(True)
                         self.CB_events_display_joc.setEnabled(False)
                         self.CB_events_display_fit_joc.setEnabled(False)
@@ -911,8 +926,8 @@ class ResultsWidget(PYAFWidget):
                         self.CB_surface.setEnabled(True)
                         self.CB_force.setEnabled(True)
                     if data.events_calculated:
-                        self.RBT_events_none.setEnabled(True)
-                        self.RBT_events_annotations.setEnabled(True)
+                        self.list_events_class.setEnabled(True)
+                        self.CB_events_annotations.setEnabled(True)
                         self.CB_events_filter_dist.setEnabled(True)
                         self.CB_events_display_joc.setEnabled(False)
                         self.CB_events_display_fit_joc.setEnabled(False)
@@ -924,8 +939,8 @@ class ResultsWidget(PYAFWidget):
                         self.CB_surface.setEnabled(False)
                         self.CB_force.setEnabled(False)
                     if data.events_calculated:
-                        self.RBT_events_none.setEnabled(True)
-                        self.RBT_events_annotations.setEnabled(True)
+                        self.list_events_class.setEnabled(True)
+                        self.CB_events_annotations.setEnabled(True)
                         self.CB_events_filter_dist.setEnabled(True)
                         self.CB_events_display_joc.setEnabled(True)
                         self.CB_events_display_fit_joc.setEnabled(True)
@@ -936,8 +951,8 @@ class ResultsWidget(PYAFWidget):
                         self.CB_surface.setEnabled(False)
                         self.CB_force.setEnabled(False)
                     if data.events_calculated:
-                        self.RBT_events_none.setEnabled(False)
-                        self.RBT_events_annotations.setEnabled(False)
+                        self.list_events_class.setEnabled(False)
+                        self.CB_events_annotations.setEnabled(False)
                         self.CB_events_filter_dist.setEnabled(False)
                         self.CB_events_display_joc.setEnabled(False)
                         self.CB_events_display_fit_joc.setEnabled(False)
@@ -948,8 +963,8 @@ class ResultsWidget(PYAFWidget):
                 self.CB_surface.setEnabled(False)
                 self.CB_force.setEnabled(False)
             if not data.events_calculated:
-                self.RBT_events_none.setEnabled(False)
-                self.RBT_events_annotations.setEnabled(False)
+                self.list_events_class.setEnabled(False)
+                self.CB_events_annotations.setEnabled(False)
                 self.CB_events_filter_dist.setEnabled(False)
                 self.CB_events_display_joc.setEnabled(False)
                 self.CB_events_display_fit_joc.setEnabled(False)
@@ -1096,11 +1111,6 @@ class ResultsWidget(PYAFWidget):
             self.update_GUI("buttons_options_curves")
             self.update_MPL("MPL_canvas2")
 
-        elif button == "button_group_events":
-            val = self.BT_group_events.checkedId()
-            data.events_results_display_annotations = val
-            self.update_MPL("MPL_canvas2")
-
         elif button == "button_display_in_3D":
             # Go to stiffness meshgrid
             self.select_map("stiffness")
@@ -1142,6 +1152,9 @@ class ResultsWidget(PYAFWidget):
             self.button_clicked("button_group_type_of_curve")
         elif name == "list_microrheo_frequency":
             self.microrheo_frequency_changed()
+        elif name == "list_events_class":
+            events_filters.set_file_class_filter(
+                self.list_events_class.currentIndex())
         elif name == "list_maps":
             if self.list_maps.currentData() is None:
                 # Title of a group (keyboard): back to the displayed map
@@ -1242,6 +1255,11 @@ class ResultsWidget(PYAFWidget):
 
         elif name == "checkbox_breakthrough":
             data.display_breakthrough = self.CB_breakthrough.isChecked()
+            self.update_MPL("MPL_canvas2")
+
+        elif name == "checkbox_events_annotations":
+            data.events_results_display_annotations = \
+                int(self.CB_events_annotations.isChecked())
             self.update_MPL("MPL_canvas2")
 
         elif name == "checkbox_events_filter_dist":

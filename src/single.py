@@ -443,6 +443,9 @@ class SingleFile:
         self.events_results_filter_dist_keep = False
         self.events_results_filter_slope_min = 0
         self.events_results_filter_slope_max = 0
+        # Class filter of the events (tools.event_filter_tools: ALL, BONDS,
+        # TETHERS)
+        self.events_results_filter_class = 0
 
         # Information for the models
         # 0 Tomography, 1 Fit (perform_fit is derived from it)
@@ -1113,13 +1116,18 @@ class SingleFile:
 
     @property
     def events_slopes(self):
-        """Slopes after each event, for each pixel.
-
-        This can be used to sort events by slopes. (For example to sort
-        out tethers or protein-protein unbinding events).
+        """Slopes after each event (fit on the far side of the step), for
+        each pixel, used by the slope filter.
         """
         condition = self.events_calculated
         return self.get_node("/results/events_slopes", condition, True)
+
+    @property
+    def events_classes(self):
+        """Class of each event, for each pixel (tools.event_filter_tools:
+        UNDETERMINED, BOND or TETHER), used by the class filter."""
+        condition = self.events_calculated
+        return self.get_node("/results/events_classes", condition, True)
 
     @property
     def events_jocs2_indices(self):

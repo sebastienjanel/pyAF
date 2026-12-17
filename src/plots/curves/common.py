@@ -37,6 +37,7 @@ import numpy
 import copy
 from ...tools import math_tools
 from ...tools import events_tools
+from ...tools import event_filter_tools
 from ...compute_tools.stiffness import stiffness_compute
 from ...compute_tools.stiffness import bec
 
@@ -139,6 +140,32 @@ class CommonCurveTools:
         self.events_fits = fits
         self.force_fits = force_fits
         self.events_fit_vert = fit_pos_vert
+
+        # Classes of the events (bond or tether): the ones of the computation
+        # in the Results tab, found again for the preview of the Compute tab
+        classes = None
+        if mode == "results":
+            classes = list(self.data.events_classes[self.xpos][self.ypos])
+        if classes is None or len(classes) != len(positions):
+            classes = events_tools.event_classes(
+                self.curve_retraction, positions, fit_size)
+        self.events_classes = classes
+
+        # Events kept by the filters of the file (Results tab), the others are
+        # drawn lighter
+        if mode == "results":
+            data = self.data
+            slopes = data.events_slopes[self.xpos][self.ypos]
+            self.events_kept = [
+                k < len(slopes) and event_filter_tools.keep_event(
+                    -self.curve_retraction[0][int(positions[k][1])],
+                    slopes[k], data.events_results_filter_dist_min,
+                    data.events_results_filter_dist_max,
+                    data.events_results_filter_dist_keep,
+                    data.events_results_filter_slope_min,
+                    data.events_results_filter_slope_max,
+                    data.events_results_filter_class, classes[k], k)
+                for k in range(len(positions))]
 
         if mode == "results" and self.data.events_results_display_annotations:
             # Used to display the value of the force for the event on the

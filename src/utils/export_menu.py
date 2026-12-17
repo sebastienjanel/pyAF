@@ -134,6 +134,15 @@ def export_clicked(parent, key):
             files = path and export.export_summary(path)
     elif key == "superplot":
         files = export_superplot(parent)
+    elif key == "dfs" and getattr(shared.exp, "dfs_type", "") == "tethers":
+        if not export.dfs_tools.get_tether_fits(shared.exp.dfs_mode):
+            QtWidgets.QMessageBox.information(
+                parent, "Export", "No tethers fit in the DFS window (files "
+                "or replicates, as selected in it).")
+            return
+        path = ask_path(parent, "Export the tethers fits",
+                        "tether_fits.csv", csv_filter)
+        files = path and export.export_tether_fits(path)
     elif key == "dfs":
         if not export.dfs_tools.get_fits(shared.exp.dfs_mode):
             QtWidgets.QMessageBox.information(

@@ -161,6 +161,8 @@ def apply_to_all(mode, option=None, oldid=None, from_color_options=False):
                     cur.events_results_filter_slope_min
                 dt.events_results_filter_slope_max = \
                     cur.events_results_filter_slope_max
+                dt.events_results_filter_class = \
+                    cur.events_results_filter_class
                 dt.events_results_display_joc = cur.events_results_display_joc
                 dt.events_results_display_fit_joc = \
                     cur.events_results_display_fit_joc

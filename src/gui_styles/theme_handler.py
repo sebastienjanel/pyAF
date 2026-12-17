@@ -59,15 +59,21 @@ THEME_CHOICES = (AUTOMATIC, "Light", "Dark")
 CURVE_COLORS = {
     "Dark": {"approach": "#00FFFF", "retraction": "#FFA500",
              "pause": "#FF0000", "modulation": "#00FF80",
-             "breakthrough": "#FF6B6B"},
+             "breakthrough": "#FF6B6B",
+             # Classes of the events (tools.event_filter_tools)
+             "bond": "#FF66FF", "tether": "#66FF66",
+             "undetermined": "#B0B0B0"},
     "Light": {"approach": "#007C99", "retraction": "#C25E00",
               "pause": "#B00000", "modulation": "#00884A",
-              "breakthrough": "#D00000"}}
+              "breakthrough": "#D00000",
+              "bond": "#B000B0", "tether": "#008A00",
+              "undetermined": "#707070"}}
 
 
 def curve_color(name):
-    """Colour of a curve (approach, retraction, pause or modulation) or of
-    the breakthroughs for the current theme."""
+    """Colour of a curve (approach, retraction, pause or modulation), of
+    the breakthroughs or of a class of events (bond, tether, undetermined)
+    for the current theme."""
     return CURVE_COLORS.get(current_theme, CURVE_COLORS["Dark"])[name]
 
 

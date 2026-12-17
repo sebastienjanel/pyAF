@@ -186,6 +186,8 @@ A curve whose jumps of contact are not found has no value (not 0, which is a cur
 - **MSF**: in a sliding window, comparison of a step fit and of a single line: the difference of their residuals, multiplied by the height of the step and normalized.
 - **Force of an event**: $|y_1 - y_2|$, the fit through the step crossing the linear fits on each side.
 - **Loading rate**: $r = \frac{dF}{dz} v$, slope over the rise of the force after the event, up to a fraction of the force of the event.
+- **Slope filter**: slope of the linear fit on the far side of the event (after the rupture, as the curve is stored from the far end to the surface).
+- **Bonds and tethers**: the slope $s$ of a linear fit before the rupture (surface side, over the event fit size, without the points of the neighbouring events) is compared with the slope $s_0$ of the baseline (fit on the far side of the last event: free cantilever), with their standard errors $\sigma$, $\sigma_0$. A tether pulls with a constant force: $|s - s_0| \le 3\sqrt{\sigma^2 + \sigma_0^2}$. Otherwise the event is a bond, loaded before its rupture (also in the middle of a loading). The tilt of the baseline and the hydrodynamic drag are the same in both fits and cancel in the difference. With the same slopes, the event is a tether only if the fits are precise enough to see a rise of half the step over the window ($3\sqrt{\sigma^2 + \sigma_0^2}\,w \le F/2$, $w$ the width of the fits); otherwise, or if a fit has fewer than 5 points, it is undetermined. The standard error of a slope is $\sigma = \sqrt{\frac{\sum e_i^2}{(n-2)\sum (x_i - \bar{x})^2}\frac{1+\rho}{1-\rho}}$, with the residuals $e_i$ and their lag-1 correlation $\rho$ (the noise of the curves is correlated). The **Tethers** filter keeps the last event of the curve, the farthest from the surface, if it is a tether: the last step is a single tether, an earlier step can be two tethers breaking together.
 
 ## 11. Dynamic force spectroscopy
 
@@ -204,6 +206,12 @@ $$F = \frac{\Delta G}{\nu x}\left(1 - \left[1 - \frac{k_BT}{\Delta G}\ln\left(1 
 $$F = f_{eq} + \frac{k_BT}{x}\ln\left(1 + \ln 2 \frac{r x}{k(f_{eq}) k_BT}\right), \quad k(f_{eq}) = k_{\text{off}} e^{f_{eq}x/k_BT}, \quad f_{eq} = \sqrt{2k_c\Delta G_{bu}}$$
 
 The original formulas give the most probable force (Bell-Evans) or the mean force (Dudko-Hummer-Szabo, Friddle-Noy-De Yoreo). pyAF fits median forces, less affected by multiple bonds and nonspecific adhesions, so it uses the corresponding expression, with $\ln 2$.
+
+**Tethers** (DFS window, type Tethers): the force $f$ of the membrane tethers (last event of the curves classified as tethers, median per file or replicate) against the retraction speed $v$ (on a plateau of force the cantilever does not bend, the tether grows at the speed of the piezo).
+
+- **Hochmuth** [39], small speeds: $f = f_0 + 2\pi\eta_{\text{eff}} v$, with the effective viscosity $\eta_{\text{eff}}$ (membrane and its friction on the cytoskeleton).
+- **Brochard-Wyart** [40], larger speeds: $f^3 - f f_0^2 = a v$ ($f \propto v^{1/3}$ at large speeds); $a$ depends on the bending rigidity and on the viscosity.
+- With the bending rigidity $\kappa$ given by the user, the static force $f_0 = 2\pi\sqrt{2\kappa\sigma}$ (Derényi et al. [41]) gives the tension $\sigma = f_0^2/(8\pi^2\kappa)$ and the radius of the tethers $R = 2\pi\kappa/f_0$.
 
 ## 12. Breakthrough of lipid bilayers
 
@@ -313,3 +321,6 @@ Extremely randomized trees [35] (200 trees, all the features at each split, clas
 36. Breiman L. Random forests. *Machine Learning* 45:5–32 (2001). [doi:10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324)
 37. Scott DW. *Multivariate Density Estimation: Theory, Practice, and Visualization*. Wiley (1992). [doi:10.1002/9780470316849](https://doi.org/10.1002/9780470316849)
 38. Silverman BW. *Density Estimation for Statistics and Data Analysis*. Chapman and Hall (1986). [doi:10.1201/9781315140919](https://doi.org/10.1201/9781315140919)
+39. Hochmuth RM, Shao JY, Dai J, Sheetz MP. Deformation and flow of membrane into tethers extracted from neuronal growth cones. *Biophys. J.* 70:358–369 (1996). [doi:10.1016/S0006-3495(96)79577-2](https://doi.org/10.1016/S0006-3495(96)79577-2)
+40. Brochard-Wyart F, Borghi N, Cuvelier D, Nassoy P. Hydrodynamic narrowing of tubes extruded from cells. *Proc. Natl. Acad. Sci. USA* 103:7660–7663 (2006). [doi:10.1073/pnas.0602012103](https://doi.org/10.1073/pnas.0602012103)
+41. Derényi I, Jülicher F, Prost J. Formation and interaction of membrane tubes. *Phys. Rev. Lett.* 88:238101 (2002). [doi:10.1103/PhysRevLett.88.238101](https://doi.org/10.1103/PhysRevLett.88.238101)

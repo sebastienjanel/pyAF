@@ -83,6 +83,7 @@ class GetEvents:
             tf.get_node(st + "/results/events_positions_stop")
         events_forces = tf.get_node(st + "/results/events_forces")
         events_slopes = tf.get_node(st + "/results/events_slopes")
+        events_classes = tf.get_node(st + "/results/events_classes")
         events_distance = tf.get_node(st + "/results/events_forces_distance")
         jocs2_indices = tf.get_node(st + "/results/events_jocs2_indices")
         jocs2_real = tf.get_node(st + "/results/events_jocs2_real")
@@ -94,6 +95,7 @@ class GetEvents:
         resevents_positions_stop = numpy.zeros([data.nbr_pixels_y], list)
         resevents_forces = numpy.zeros([data.nbr_pixels_y], list)
         resevents_slopes = numpy.zeros([data.nbr_pixels_y], list)
+        resevents_classes = numpy.zeros([data.nbr_pixels_y], list)
         resevents_jocs2_indices = numpy.zeros([data.nbr_pixels_y], int)
         resevents_jocs2_real = numpy.zeros([data.nbr_pixels_y, 2], float)
         resevents_events_distance = numpy.zeros([data.nbr_pixels_y], list)
@@ -188,8 +190,12 @@ class GetEvents:
                 # Store forces in N
                 forces = numpy.array(forces) * 1e-9
 
-                # Slopes of the fits before the events (slope filter)
+                # Slopes of the fits on the far side of the events, after
+                # the rupture (slope filter)
                 slopes = [fit["coeffs_left"][0] for fit in fits]
+                # Bonds or tethers (class filter)
+                classes = events_tools.event_classes(
+                    force_curve, positions, fit_size)
 
                 for k in range(len(positions)):
                     # Middle position of the event (indice)
@@ -210,6 +216,7 @@ class GetEvents:
                 resevents_positions_start[j] = pos_start
                 resevents_positions_stop[j] = pos_stop
                 resevents_slopes[j] = slopes
+                resevents_classes[j] = classes
                 resevents_forces[j] = forces
                 resevents_events_distance[j] = dist
                 resevents_jocs2_indices[j] = joc2_i
@@ -225,6 +232,7 @@ class GetEvents:
                 events_positions_start.append(resevents_positions_start[k])
                 events_positions_stop.append(resevents_positions_stop[k])
                 events_slopes.append(resevents_slopes[k])
+                events_classes.append(resevents_classes[k])
                 events_forces.append(resevents_forces[k])
                 events_distance.append(resevents_events_distance[k])
 

@@ -30,12 +30,13 @@
 # The fact that you are presently reading this means that you have had
 # knowledge of the CeCILL license and that you accept its terms.
 
-"""Display a list with results of DFS experiments."""
-"""Window of the dynamic force spectroscopy (Bell-Evans, DHS and
-Friddle-Noy-De Yoreo fits, see dfs_tools)."""
+"""Window of the dynamic force spectroscopy: bonds (Bell-Evans, DHS and
+Friddle-Noy-De Yoreo fits) or membrane tethers (Hochmuth and
+Brochard-Wyart fits), see dfs_tools."""
 
 import numpy
 from qtpy import QtWidgets
+from ..plots.PYAFPlot import PYAFPlot
 from ..tools import gui_tools
 from ..tools import misc_tools
 from ..tools import dfs_tools
@@ -48,7 +49,10 @@ from .. import widgets_list
 from .. import shared
 
 COLUMNS = ["", "Model", "Points", "x [nm]", "koff [s⁻¹]",
-           "\u0394G\u2021 / feq", "R²"]
+           "ΔG‡ / feq", "R²"]
+TETHER_COLUMNS = ["", "Model", "Points", "f₀ [pN]",
+                  "ηeff [pN·s/μm] / a", "σ [μN/m]", "R²"]
+TYPES = ("bonds", "tethers")
 
 
 def number(value, error=None):
@@ -87,12 +91,27 @@ class DFSWidget(PYAFWidget):
         self.HL.addWidget(self.RBT_groups)
         self.HL.addStretch(1)
 
+        # Kind of events: bonds (force vs loading rate) or tethers (force vs
+        # retraction speed)
+        self.HL_type = QtWidgets.QHBoxLayout()
+        self.list_type = PYAFComboBox(self, "type")
+        self.list_type.addItem("Bonds")
+        self.list_type.addItem("Tethers")
+        self.list_type.fit_to_contents()
+        self.list_type.setToolTip(
+            "Bonds: rupture forces vs loading rate (loading rates displayed "
+            "in the Plots tab).\nTethers: force of the membrane tethers vs "
+            "retraction speed: the last event of the curves\nclassified as "
+            "a tether (slope and distance filters of the rows), median "
+            "per file or replicate.")
+        self.HL_type.addWidget(QtWidgets.QLabel("Type:"))
+        self.HL_type.addWidget(self.list_type)
+        self.HL_type.addStretch(1)
+
         # Model of the fit
         self.HL_model = QtWidgets.QHBoxLayout()
         self.list_model = PYAFComboBox(self, "model")
-        for name, _ in dfs_tools.MODELS.values():
-            self.list_model.addItem(name)
-        self.list_model.setToolTip(
+        self.bond_model_tooltip = (
             "Bell-Evans: F* = kBT/x ln(r x / (kBT koff)), linear in ln(r); "
             "to use unless the spectrum is curved.\nFitted on the median "
             "forces with their exact Bell-Evans expression.\n\nDHS "
@@ -105,7 +124,14 @@ class DFSWidget(PYAFWidget):
             "fitted on the median forces (the mean is pulled up by the "
             "multiple bonds\nand the nonspecific adhesions). DHS and "
             "Friddle-Noy-De Yoreo: 3 parameters, at least 4 points.")
-        self.list_model.fit_to_contents()
+        self.tether_model_tooltip = (
+            "Hochmuth: f = f₀ + 2π ηeff v (small speeds), "
+            "ηeff: effective viscosity\n(membrane and its friction on "
+            "the cytoskeleton).\n\nBrochard-Wyart: f³ - f f₀² = "
+            "a v (f ~ v^1/3 at large speeds),\na depends on the bending "
+            "rigidity and on the viscosity. At least 3 points.\n\n"
+            "f₀: static force of a tether, f₀ = 2π "
+            "√(2κσ).")
         self.HL_model.addWidget(QtWidgets.QLabel("Model:"))
         self.HL_model.addWidget(self.list_model)
         self.HL_model.addStretch(1)
@@ -132,6 +158,35 @@ class DFSWidget(PYAFWidget):
         self.HL_method.addWidget(self.list_method)
         self.HL_method.addWidget(self.IN_bins)
         self.HL_method.addStretch(1)
+        self.WID_method = QtWidgets.QWidget()
+        self.HL_method.setContentsMargins(0, 0, 0, 0)
+        self.WID_method.setLayout(self.HL_method)
+
+        # Bending rigidity of the membrane (tethers): tension and radius
+        self.IN_kappa = PYAFInput(
+            self, "kappa", "Bending rigidity κ [10⁻¹⁹ J]",
+            width=60)
+        self.IN_kappa.input.setValidator(misc_tools.validator("R", bottom=0))
+        self.IN_kappa.setToolTip(
+            "Bending rigidity of the membrane, to get the tension "
+            "σ = f₀² / (8π²κ)\nand the radius "
+            "of the tethers R = 2πκ / f₀ (empty: not "
+            "computed).\nTypical values: 1 to 3 × 10⁻¹⁹ J "
+            "(the value is used for the next fits).")
+        self.HL_kappa = QtWidgets.QHBoxLayout()
+        self.HL_kappa.setContentsMargins(0, 0, 0, 0)
+        self.HL_kappa.addWidget(self.IN_kappa)
+        self.HL_kappa.addStretch(1)
+        self.WID_kappa = QtWidgets.QWidget()
+        self.WID_kappa.setLayout(self.HL_kappa)
+
+        # Plot of the tethers (the bonds are drawn in the Plots tab)
+        self.canvas_resolution = parent.canvas_resolution
+        sizes = [560 / self.canvas_resolution, 330 / self.canvas_resolution,
+                 self.canvas_resolution]
+        self.canvas = QtWidgets.QWidget()
+        self.MPL_canvas = PYAFPlot(self, "tethers", self.canvas, sizes)
+        self.MPL_canvas.setMinimumHeight(260)
 
         self.LB_info = QtWidgets.QLabel()
         self.LB_info.setWordWrap(True)
@@ -141,8 +196,7 @@ class DFSWidget(PYAFWidget):
         self.tableWidget.setSelectionBehavior(behavior)
         self.tableWidget.horizontalHeader().setHighlightSections(False)
         self.tableWidget.setHorizontalHeaderLabels(COLUMNS)
-        for col, width in enumerate((30, 175, 50, 110, 130, 120, 60)):
-            self.tableWidget.setColumnWidth(col, width)
+        self.set_column_widths(False)
         self.tableWidget.horizontalHeader().setStretchLastSection(True)
         self.tableWidget.verticalHeader().hide()
 
@@ -153,25 +207,75 @@ class DFSWidget(PYAFWidget):
         self.HL_buttons.addWidget(self.BT_remove)
 
         self.VL.addLayout(self.HL)
+        self.VL.addLayout(self.HL_type)
         self.VL.addLayout(self.HL_model)
-        self.VL.addLayout(self.HL_method)
+        self.VL.addWidget(self.WID_method)
+        self.VL.addWidget(self.WID_kappa)
         self.VL.addWidget(self.LB_info)
-        self.VL.addWidget(self.tableWidget)
+        self.VL.addWidget(self.MPL_canvas, 2)
+        self.VL.addWidget(self.tableWidget, 1)
         self.VL.addLayout(self.HL_buttons)
         self.setLayout(self.VL)
 
+        self.fill_models()
         self.update_widget()
+
+    def set_column_widths(self, tethers):
+        """Widths of the columns of the table of the bonds or tethers."""
+        widths = (30, 120, 50, 95, 150, 85, 50) if tethers \
+            else (30, 175, 50, 110, 130, 120, 60)
+        for col, width in enumerate(widths):
+            self.tableWidget.setColumnWidth(col, width)
+
+    def dfs_type(self):
+        """Kind of events of the window: "bonds" or "tethers"."""
+        return getattr(shared.exp, "dfs_type", "bonds")
+
+    def fill_models(self):
+        """Models of the type of events."""
+        tethers = self.dfs_type() == "tethers"
+        models = dfs_tools.TETHER_MODELS if tethers else dfs_tools.MODELS
+        self.list_model.blockSignals(True)
+        self.list_model.clear()
+        for name, _ in models.values():
+            self.list_model.addItem(name)
+        self.list_model.fit_to_contents()
+        self.list_model.blockSignals(False)
+        self.list_model.setToolTip(self.tether_model_tooltip if tethers
+                                   else self.bond_model_tooltip)
+
+    def fits(self):
+        """Fits of the type of events and of the mode."""
+        mode = shared.exp.dfs_mode
+        if self.dfs_type() == "tethers":
+            return dfs_tools.get_tether_fits(mode)
+        return dfs_tools.get_fits(mode)
+
+    def kappa(self):
+        """Bending rigidity [J], None if not given."""
+        text = self.IN_kappa.input.text().replace(",", ".").strip()
+        try:
+            value = float(text)
+        except ValueError:
+            return None
+        return value * 1e-19 if value > 0 else None
 
     def input_updated(self, val):
         """Do nothing here (the number of bins is read when fitting)."""
 
-    def list_updated(self, _):
-        """Model or method of the fit changed."""
+    def list_updated(self, name):
+        """Type, model or method of the fit changed."""
+        if name == "type":
+            shared.exp.dfs_type = TYPES[self.list_type.currentIndex()]
+            self.fill_models()
+            self.update_plot()
         self.update_widget()
 
     def model(self):
         """Selected model."""
-        return list(dfs_tools.MODELS)[self.list_model.currentIndex()]
+        models = dfs_tools.TETHER_MODELS if self.dfs_type() == "tethers" \
+            else dfs_tools.MODELS
+        return list(models)[max(self.list_model.currentIndex(), 0)]
 
     def method(self):
         """Selected method."""
@@ -179,8 +283,11 @@ class DFSWidget(PYAFWidget):
             else "medians"
 
     def update_plot(self):
-        """Redraw the plot of the current tab."""
-        if shared.exp.dfs_mode == "single":
+        """Redraw the plot of the tethers, or the plot of the current tab
+        (bonds)."""
+        if self.dfs_type() == "tethers":
+            self.MPL_canvas.update_plot()
+        elif shared.exp.dfs_mode == "single":
             widgets_list.widget_results_single.update_MPL()
         else:
             widgets_list.widget_results_groups.update_MPL()
@@ -189,7 +296,20 @@ class DFSWidget(PYAFWidget):
         """Called when a button is clicked."""
         mode = shared.exp.dfs_mode
 
-        if button == "get_dfs":
+        if button == "get_dfs" and self.dfs_type() == "tethers":
+            result = dfs_tools.new_tether_fit(mode, self.model(),
+                                              self.kappa())
+            if isinstance(result, str):
+                QtWidgets.QMessageBox.warning(self, "Tethers", result)
+                return
+            dfs_tools.get_tether_fits(mode).append(result)
+            self.update_widget()
+            self.update_plot()
+            warning = self.tether_warning(result)
+            if warning:
+                QtWidgets.QMessageBox.warning(self, "Tethers", warning)
+
+        elif button == "get_dfs":
             if shared.exp.results_type != "loading_rates":
                 QtWidgets.QMessageBox.warning(
                     self, "DFS", "Display the loading rates in the plots "
@@ -217,12 +337,14 @@ class DFSWidget(PYAFWidget):
             elif self.GRP_buttons.checkedId() == 1:
                 shared.exp.dfs_mode = "groups"
             self.update_widget()
+            if self.dfs_type() == "tethers":
+                self.update_plot()
 
         elif button == "remove":
             rows = sorted({item.row() for item in
                            self.tableWidget.selectionModel().selectedRows()},
                           reverse=True)
-            fits = dfs_tools.get_fits(mode)
+            fits = self.fits()
             for row in rows:
                 del fits[row]
             self.update_widget()
@@ -235,6 +357,15 @@ class DFSWidget(PYAFWidget):
             self.RBT_single.setChecked(True)
         else:
             self.RBT_groups.setChecked(True)
+
+        tethers = self.dfs_type() == "tethers"
+        self.list_type.setCurrentIndex(TYPES.index(self.dfs_type()))
+        self.WID_method.setVisible(not tethers)
+        self.WID_kappa.setVisible(tethers)
+        self.MPL_canvas.setVisible(tethers)
+        if tethers:
+            self.update_tethers_table()
+            return
 
         # For the DFS, the replicates are the speeds
         what = "speed" if mode == "groups" else "file"
@@ -253,6 +384,8 @@ class DFSWidget(PYAFWidget):
             ("s" if nbr != 1 else "") + ").")
 
         fits = dfs_tools.get_fits(mode)
+        self.tableWidget.setHorizontalHeaderLabels(COLUMNS)
+        self.set_column_widths(False)
         self.tableWidget.setRowCount(0)
         for i, fit in enumerate(fits):
             self.tableWidget.insertRow(i)
@@ -288,6 +421,92 @@ class DFSWidget(PYAFWidget):
                 label.setToolTip(tooltip)
                 self.tableWidget.setCellWidget(
                     i, col, gui_tools.CenteredCellwidget(label))
+
+    def update_tethers_table(self):
+        """Information and table of the fits of the tethers."""
+        mode = shared.exp.dfs_mode
+        what = "replicate" if mode == "groups" else "file"
+        formulas = {"hochmuth": "f = f₀ + 2π ηeff v",
+                    "brochard": "f³ - f f₀² = a v"}
+        self.LB_info.setText(
+            "Fit " + formulas[self.model()] + " of the median force of the "
+            "tethers of each " + what + " displayed in the table, at its "
+            "retraction speed v.")
+
+        self.tableWidget.setHorizontalHeaderLabels(TETHER_COLUMNS)
+        self.set_column_widths(True)
+        self.tableWidget.setRowCount(0)
+        for i, fit in enumerate(dfs_tools.get_tether_fits(mode)):
+            self.tableWidget.insertRow(i)
+            self.tableWidget.setRowHeight(i, 25)
+            cb = gui_tools.CenteredCellCheckbox(self, "display_fit", i)
+            self.tableWidget.setCellWidget(i, 0, cb)
+            cb.checkbox.setChecked(bool(fit.get("display")))
+
+            name = dfs_tools.TETHER_MODELS[fit["model"]][0]
+            if self.tether_warning(fit):
+                name = "⚠ " + name
+            if fit["model"] == "hochmuth":
+                second = number(fit["eta"], fit["seta"])
+            else:
+                second = "a = " + number(fit["a"], fit["sa"])
+            sigma = fit.get("sigma")
+            texts = [name, number(fit["nbr_points"]),
+                     number(fit["f0"], fit["sf0"]), second,
+                     number(sigma * 1e6) if sigma is not None else "–",
+                     number(fit.get("r2"))]
+            tooltip = self.tether_tooltip(fit)
+            for col, text in enumerate(texts, start=1):
+                label = QtWidgets.QLabel(text)
+                label.setFont(self.smallfont)
+                label.setToolTip(tooltip)
+                self.tableWidget.setCellWidget(
+                    i, col, gui_tools.CenteredCellwidget(label))
+
+    @staticmethod
+    def tether_warning(fit):
+        """Text if the tethers fit does not describe the data."""
+        if fit["model"] == "hochmuth" and fit["eta"] <= 0:
+            return ("The force does not increase with the speed: no "
+                    "viscosity (ηeff ≤ 0).")
+        if fit["f0"] <= 0:
+            return ("f₀ ≤ 0: the static force is not determined "
+                    "by these points (speeds too high?).")
+        r2 = fit.get("r2", numpy.nan)
+        if numpy.isfinite(r2) and r2 < 0.5 and fit["nbr_points"] > 2:
+            return ("The curve describes the points poorly (R² = "
+                    "%.2g): the parameters are not reliable." % r2)
+        return ""
+
+    @staticmethod
+    def tether_tooltip(fit):
+        """Details of a tethers fit."""
+        f0 = number(fit["f0"], fit["sf0"])
+        if fit["model"] == "hochmuth":
+            text = ("Hochmuth: f = f₀ + 2π ηeff v\n"
+                    "f₀ = " + f0 + " pN\nηeff = " +
+                    number(fit["eta"], fit["seta"]) + " pN·s/μm (" +
+                    number(fit["eta"] * 1e-6) + " N·s/m)\n")
+        else:
+            text = ("Brochard-Wyart: f³ - f f₀² = a v\n"
+                    "f₀ = " + f0 + " pN\na = " +
+                    number(fit["a"], fit["sa"]) + " pN³·s/μm\n")
+        if fit.get("sigma") is not None:
+            text += ("With κ = " + number(fit["kappa"] * 1e19) +
+                     " × 10⁻¹⁹ J: tension σ = "
+                     "f₀² / (8π²κ) = " +
+                     number(fit["sigma"] * 1e6) + " μN/m, radius R = "
+                     "2πκ / f₀ = " +
+                     number(fit["radius"] * 1e9) + " nm\n")
+        text += ("R² = " + number(fit["r2"]) + "\n" +
+                 str(fit["nbr_points"]) + " points, " +
+                 str(fit["nbr_events"]) + " tethers")
+        if fit.get("nbr_no_speed"):
+            text += ("\n" + str(fit["nbr_no_speed"]) + " files without "
+                     "retraction speed not used")
+        if not numpy.isfinite(fit["sf0"]):
+            text += "\nNo standard errors (too few points)"
+        return text
 
     @staticmethod
     def bell_limit_text(fit):
@@ -383,5 +602,5 @@ class DFSWidget(PYAFWidget):
         if checkbox == "display_fit":
             row = int(row)
             value = self.tableWidget.cellWidget(row, 0).checkbox.isChecked()
-            dfs_tools.get_fits(shared.exp.dfs_mode)[row]["display"] = value
+            self.fits()[row]["display"] = value
             self.update_plot()

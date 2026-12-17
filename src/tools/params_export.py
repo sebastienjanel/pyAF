@@ -50,6 +50,7 @@ import numpy
 
 from .. import consts
 from .. import shared
+from . import event_filter_tools
 from ..compute_tools.stiffness import contact_models
 
 # Version of the format of the parameters
@@ -303,10 +304,10 @@ def plant(data):
                   data.plant_strain_method]}
     if method == 0:
         values["smoothing_pct_of_indentation"] = data.used_plant_smoothing
-    else:
         values["fit_start_before_contact_nm"] = \
             plant_tools.BEFORE_CONTACT * 1e9
         values["r2"] = "on the indentations after beta"
+    else:
         values["force_range_pct_of_max"] = [data.used_plant_force_start,
                                             data.used_plant_force_stop]
     return values
@@ -443,7 +444,9 @@ def row_params(row):
                 result.filter_dist_min, result.filter_dist_max,
                 {"mode": "keep" if result.filter_dist_keep else "remove"}),
             "slope_filter_nN_nm": event_filter(
-                result.filter_slope_min, result.filter_slope_max)}
+                result.filter_slope_min, result.filter_slope_max),
+            "class_filter": event_filter_tools.CLASS_FILTERS[
+                getattr(result, "filter_class", 0)]}
 
 
 def build(export, file_name, data_ids=None, rows=None, options=None):

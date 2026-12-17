@@ -1519,5 +1519,174 @@ class LimitedList(unittest.TestCase):
         self.assertEqual(more.splitlines(), ["f%d" % i for i in range(50)])
 
 
+
+def event_curve(kinds, rng, tilt=2e-4, noise=0.004, smooth=1, points=1500,
+                force=0.05):
+    """Retraction force curve (nN, from the far end to the surface as in
+    pyAF, 1 nm per point) with a tilt and events at 300, 600, 900...
+    points: "tether" (plateau of force before the rupture) or "bond" (force
+    rising over 60 points before it, 0.8 pN/nm). Gaussian noise smoothed over smooth points
+    (correlated noise). Returns the curve and the positions of the events
+    (start, middle, stop)."""
+    x = numpy.linspace(-1500.0, 0.0, points)
+    y = tilt * x
+    positions = []
+    for k, kind in enumerate(kinds):
+        middle = 300 + 300 * k
+        if kind == "tether":
+            y[middle:] -= force
+        else:
+            ramp = numpy.clip(1 - (numpy.arange(points) - middle) / 60.0,
+                              0, 1)
+            ramp[:middle] = 0
+            y -= force * ramp
+        positions.append([middle - 1, middle, middle + 1])
+    white = rng.normal(0, noise, points + smooth)
+    y += numpy.convolve(white, numpy.ones(smooth) / numpy.sqrt(smooth),
+                        "valid")[:points]
+    return [x, y], positions
+
+
+class EventClasses(unittest.TestCase):
+    """Bonds and tethers from the slopes on both sides of the events
+    (tools.events_tools.event_classes, tools.event_filter_tools)."""
+
+    def classes(self, kinds, **options):
+        from src.tools import events_tools
+        rng = numpy.random.default_rng(options.pop("seed", 0))
+        curve, positions = event_curve(kinds, rng, **options)
+        return events_tools.event_classes(curve, positions, 50)
+
+    def test_tether_and_bond(self):
+        from src.tools.event_filter_tools import BOND, TETHER
+        for seed in range(20):
+            self.assertEqual(self.classes(["tether"], seed=seed), [TETHER])
+            self.assertEqual(self.classes(["bond"], seed=seed), [BOND])
+
+    def test_tilt_and_correlated_noise(self):
+        # Strong tilt of the baseline (2 pN/nm over the curve) and noise
+        # correlated over 5 points: the tethers are still tethers
+        from src.tools.event_filter_tools import BOND, TETHER
+        tethers = [self.classes(["tether"], seed=seed, tilt=2e-3, smooth=5)
+                   for seed in range(40)]
+        self.assertGreaterEqual(tethers.count([TETHER]), 30)
+        self.assertEqual(tethers.count([BOND]), 0)
+        bonds = [self.classes(["bond"], seed=seed, tilt=2e-3, smooth=5)
+                 for seed in range(40)]
+        self.assertGreaterEqual(bonds.count([BOND]), 38)
+        self.assertEqual(bonds.count([TETHER]), 0)
+
+    def test_noisy_bond(self):
+        # Soft bond in a strong correlated noise: not a tether (bond or
+        # undetermined)
+        from src.tools.event_filter_tools import TETHER
+        classes = [self.classes(["bond"], seed=seed, noise=0.01, smooth=5)
+                   for seed in range(100)]
+        self.assertLessEqual(classes.count([TETHER]), 2)
+
+    def test_staircase(self):
+        # Three tethers, then a bond nearer to the surface
+        from src.tools.event_filter_tools import BOND, TETHER
+        self.assertEqual(
+            self.classes(["tether", "tether", "tether", "bond"], seed=3),
+            [TETHER, TETHER, TETHER, BOND])
+
+    def test_inside_loading(self):
+        # Partial rupture in the middle of a loading (same slope on both
+        # sides, steeper than the baseline): a bond
+        from src.tools import events_tools
+        from src.tools.event_filter_tools import BOND, TETHER
+        rng = numpy.random.default_rng(5)
+        x = numpy.linspace(-1500.0, 0.0, 1500)
+        y = 2e-4 * x + rng.normal(0, 0.004, 1500)
+        ramp = numpy.clip(1 - (numpy.arange(1500) - 300) / 300.0, 0, 1)
+        ramp[:300] = 0
+        y -= 0.15 * ramp
+        y[300:450] += 0.05
+        positions = [[299, 300, 301], [449, 450, 451]]
+        self.assertEqual(events_tools.event_classes([x, y], positions, 50),
+                         [BOND, BOND])
+        # Same with a plateau (tethers): tethers
+        y = 2e-4 * x + rng.normal(0, 0.004, 1500)
+        y[300:] -= 0.05
+        y[450:] -= 0.05
+        self.assertEqual(events_tools.event_classes([x, y], positions, 50),
+                         [TETHER, TETHER])
+
+    def test_class_filter(self):
+        from src.tools import event_filter_tools as tools
+        classes = [tools.TETHER, tools.TETHER, tools.BOND]
+
+        def kept(class_filter):
+            return [k for k, c in enumerate(classes) if tools.keep_event(
+                100, 0, 0, 0, False, 0, 0, class_filter, c, k)]
+        self.assertEqual(kept(tools.ALL), [0, 1, 2])
+        self.assertEqual(kept(tools.BONDS), [2])
+        # Only the last event of the curve (index 0)
+        self.assertEqual(kept(tools.TETHERS), [0])
+        classes[0] = tools.BOND
+        self.assertEqual(kept(tools.TETHERS), [])
+        # With the other filters
+        self.assertFalse(tools.keep_event(
+            100, 0, 50, 150, False, 0, 0, tools.TETHERS, tools.TETHER, 0))
+
+    def test_too_short(self):
+        from src.tools import events_tools
+        from src.tools.event_filter_tools import UNDETERMINED
+        # Event 6 points from the end of the curve: 2 points on the right
+        x = numpy.arange(100.0)
+        y = numpy.where(x < 94, 0.0, -1.0)
+        self.assertEqual(
+            events_tools.event_classes([x, y], [[93, 94, 95]], 50),
+            [UNDETERMINED])
+
+
+class TetherFits(unittest.TestCase):
+    """Force of the tethers vs retraction speed (dfs_tools): Hochmuth and
+    Brochard-Wyart, tension and radius from the bending rigidity."""
+
+    def fit(self, speeds, forces, model, kappa=None):
+        from src.tools import dfs_tools
+        speeds = numpy.asarray(speeds, float)
+        forces = numpy.asarray(forces, float)
+        points = (speeds, forces, numpy.column_stack([forces, forces]),
+                  numpy.full(len(speeds), 10), 0)
+        with mock.patch.object(dfs_tools, "tether_points",
+                               return_value=points):
+            return dfs_tools.new_tether_fit("single", model, kappa)
+
+    def test_hochmuth(self):
+        speeds = numpy.array([0.5, 1.0, 2.0, 5.0, 10.0])
+        forces = 25.0 + 2 * numpy.pi * 1.5 * speeds
+        fit = self.fit(speeds, forces, "hochmuth", kappa=2e-19)
+        self.assertAlmostEqual(fit["f0"], 25.0, places=6)
+        self.assertAlmostEqual(fit["eta"], 1.5, places=6)
+        # sigma = f0^2 / (8 pi^2 kappa), R = 2 pi kappa / f0
+        self.assertAlmostEqual(fit["sigma"],
+                               (25e-12) ** 2 / (8 * numpy.pi ** 2 * 2e-19))
+        self.assertAlmostEqual(fit["radius"],
+                               2 * numpy.pi * 2e-19 / 25e-12)
+        self.assertAlmostEqual(fit["r2"], 1.0)
+
+    def test_brochard_wyart(self):
+        from src.tools import dfs_tools
+        speeds = numpy.array([0.2, 1.0, 3.0, 10.0, 30.0])
+        forces = dfs_tools.brochard_force(speeds, 20.0, 4000.0)
+        self.assertTrue(numpy.allclose(
+            forces ** 3 - 400 * forces, 4000.0 * speeds))
+        fit = self.fit(speeds, forces, "brochard")
+        self.assertAlmostEqual(fit["f0"], 20.0, places=3)
+        self.assertAlmostEqual(fit["a"] / 4000.0, 1.0, places=3)
+        self.assertNotIn("sigma", fit)
+
+    def test_not_enough_points(self):
+        self.assertIsInstance(self.fit([1.0], [30.0], "hochmuth"), str)
+        self.assertIsInstance(
+            self.fit([1.0, 2.0], [30.0, 35.0], "brochard"), str)
+        # Same speed: no fit
+        self.assertIsInstance(
+            self.fit([1.0, 1.0, 1.0], [30.0, 31.0, 29.0], "hochmuth"), str)
+
+
 if __name__ == "__main__":
     unittest.main()

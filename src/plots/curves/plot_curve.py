@@ -40,6 +40,7 @@ from matplotlib.collections import LineCollection
 from matplotlib.patches import Rectangle
 from ...tools import curve_tools
 from ...tools import math_tools
+from ...tools import event_filter_tools
 from ..plot_main import MainPlot
 from .common import CommonCurveTools
 
@@ -124,6 +125,11 @@ class PlotCurve(MainPlot, CommonCurveTools):
         self.force_fits = None
         self.events_force_values = None
         self.events_force_slopes = None
+        # Class of each event (tools.event_filter_tools) and events kept by
+        # the filters of the file (None: all)
+        self.events_classes = None
+        self.events_kept = None
+        self.events_labelled = set()
         self.events_fit_vert = None
 
         # Deflection of the threshold of the brush model (preview)
@@ -454,6 +460,28 @@ class PlotCurve(MainPlot, CommonCurveTools):
             self.axes.plot(self.poc_pos[0], self.poc_pos[1], "m.",
                            markersize=10.0, label=label)
 
+        # Plot the events on results tab (events force curve), before the
+        # legend (classes of the events, each one labelled once)
+        self.events_labelled = set()
+        if pt != "fit_preview" and self.events_preview:
+            # Add annotations if asked
+            self.display_events_values()
+
+            for i in range(len(self.events_preview)):
+                self.plot_events_force(i)
+
+                self.plot_events_fit_base(i)
+
+        # Events of the preview of the Compute tab (before the legend too)
+        if pt == "fit_preview" and ct == "events" and \
+                self.curve_retraction is not None and self.events_preview:
+            for i in range(len(self.events_preview)):
+                if self.data.display_fit_event_seg:
+                    self.plot_events_fit(i)
+
+                if self.data.display_fit_event:
+                    self.plot_events_force(i)
+
         # Display or hide the legend (upper left, loc = 2)
         if shared.exp.display_curve_legend and \
                 (self.curve_approach is not None or
@@ -542,16 +570,6 @@ class PlotCurve(MainPlot, CommonCurveTools):
             for fit in self.loading_rates_fits:
                 self.axes.plot(fit[0], fit[1], "k", linewidth=3)
 
-        # Plot the events on results tab (events force curve)
-        if self.events_preview is not None and self.events_preview:
-            # Add annotations if asked
-            self.display_events_values()
-
-            for i in range(len(self.events_preview)):
-                self.plot_events_force(i)
-
-                self.plot_events_fit_base(i)
-
         # Plot some data for the fit previews
         if pt == "fit_preview":
             if ct == "stiffness" and self.curve_approach is not None and \
@@ -566,26 +584,6 @@ class PlotCurve(MainPlot, CommonCurveTools):
                 self.axes.plot(self.curve_retraction[0][self.fit_segment],
                                self.curve_retraction[1][self.fit_segment],
                                "r", linewidth=4.0)
-
-            elif ct == "events" and self.curve_retraction is not None:
-                ev_prev = self.events_preview
-
-                if ev_prev is not None and ev_prev:
-                    for i in range(len(self.events_preview)):
-                        """
-                        positions = self.events_preview[i]
-                        for pos in positions:
-                            self.plot_dot(
-                                self.curve_retraction[0][pos],
-                                self.curve_retraction[1][pos],
-                                "k.")
-                        """
-
-                        if self.data.display_fit_event_seg:
-                            self.plot_events_fit(i)
-
-                        if self.data.display_fit_event:
-                            self.plot_events_force(i)
 
             elif ct == "events" and self.curve_retraction is not None:
                 if self.events_ref_segment is not None:
@@ -867,12 +865,30 @@ class PlotCurve(MainPlot, CommonCurveTools):
         self.axes.plot(fit[0], fit[1], color="k", linewidth=1)
 
     def plot_events_force(self, event):
-        # The force segment taken into account
+        """Force segment of an event, with the colour of its class (in the
+        legend once per class); lighter if it is removed by the filters of
+        the file."""
         left = self.force_fits[event][0]
         right = self.force_fits[event][1]
         x = [left[0] * self.x_factor, right[0] * self.x_factor]
         y = [left[1] * self.force_factor, right[1] * self.force_factor]
-        self.axes.plot(x, y, color="g", linewidth=3)
+
+        color, label = "g", None
+        if self.events_classes is not None and \
+                event < len(self.events_classes):
+            name = event_filter_tools.CLASS_NAMES.get(
+                int(self.events_classes[event]))
+            if name is not None:
+                color = curve_color(name.lower())
+                if name not in self.events_labelled:
+                    self.events_labelled.add(name)
+                    label = name
+        alpha = 1.0
+        if self.events_kept is not None and event < len(self.events_kept) \
+                and not self.events_kept[event]:
+            alpha = 0.3
+        self.axes.plot(x, y, color=color, linewidth=3, alpha=alpha,
+                       label=label)
 
     def display_events_values(self):
         # Annotate with values (force and slopes)

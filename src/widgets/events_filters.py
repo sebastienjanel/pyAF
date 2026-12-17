@@ -284,3 +284,57 @@ class ChangeFilterWidget(QtWidgets.QDialog):
 
         if widgets_list.widget_multimeshgrids is not None:
             widgets_list.widget_multimeshgrids.update_widget()
+
+
+def refresh_files(data_ids):
+    """Events, curves and maps of the Results tab after a change of the
+    filters of files."""
+    for data_id in data_ids:
+        if shared.exp.list[data_id].events_calculated:
+            events_refresher.update_events(data_id=data_id)
+    results = widgets_list.widget_results
+    if results is not None:
+        results.update_MPL("MPL_canvas1")
+        results.update_MPL("MPL_canvas2")
+    if widgets_list.widget_multimeshgrids is not None:
+        widgets_list.widget_multimeshgrids.update_widget()
+
+
+def set_file_class_filter(value):
+    """Class filter of the file of the Results tab (and of all the files
+    with "Apply to all"), given to the rows of these files in the Plots
+    table."""
+    data = shared.exp.current_data
+    data.events_results_filter_class = value
+    apply_to_all.apply_to_all("display_options")
+    if shared.exp.apply_to_all_data:
+        data_ids = list(range(len(shared.exp.list)))
+    else:
+        data_ids = [shared.exp.id_selected]
+    refresh_files(data_ids)
+
+    wl = widgets_list.widget_results_single
+    for row, result in enumerate(shared.exp.results_list):
+        if result.data_id in data_ids:
+            result.filter_class = \
+                shared.exp.list[result.data_id].events_results_filter_class
+            if wl is not None:
+                wl.update_filter_cells(row)
+    if wl is not None:
+        wl.schedule_refresh()
+
+
+def set_rows_class_filter(rows, value):
+    """Class filter of rows of the Plots table, given to their files (as
+    the other filters set in the Plots tab)."""
+    data_ids = []
+    for row in rows:
+        result = shared.exp.results_list[row]
+        result.filter_class = value
+        if result.data_id not in data_ids:
+            data_ids.append(result.data_id)
+    for data_id in data_ids:
+        shared.exp.list[data_id].events_results_filter_class = value
+    refresh_files(data_ids)
+    if widgets_list.widget_results is not None:
+        widgets_list.widget_results.update_GUI("buttons_options_curves")
