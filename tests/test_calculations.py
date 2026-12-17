@@ -44,6 +44,7 @@ Usage (from the pyAF folder):
 
 import math
 import os
+import re
 import sys
 import types
 import unittest
@@ -1686,6 +1687,25 @@ class TetherFits(unittest.TestCase):
         # Same speed: no fit
         self.assertIsInstance(
             self.fit([1.0, 1.0, 1.0], [30.0, 31.0, 29.0], "hochmuth"), str)
+
+
+class FileFormat(unittest.TestCase):
+    """docs/file_format.md describes the datasets of the projects."""
+
+    def test_datasets_are_documented(self):
+        with open(os.path.join(ROOT, "src", "tools", "temp_file.py"),
+                  encoding="utf-8") as source:
+            names = set(re.findall(
+                r'create_(?:carray|vlarray)\(\s*st(?: \+ "/\w+")?,\s*"(\w+)"',
+                source.read()))
+        self.assertIn("pocs_real", names)
+        self.assertIn("modulation", names)
+        with open(os.path.join(ROOT, "docs", "file_format.md"),
+                  encoding="utf-8") as page:
+            text = page.read()
+        missing = [name for name in sorted(names)
+                   if not re.search(r"[`/]" + name + "`", text)]
+        self.assertEqual(missing, [])
 
 
 if __name__ == "__main__":

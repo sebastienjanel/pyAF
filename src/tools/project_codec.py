@@ -37,8 +37,9 @@ pyAF (curves, maps, results of the computations) with a group PROJECT_GROUP
 holding the settings: the ones of the experiment and the ones of each file
 (the attributes of the Experiment and SingleFile objects, see their
 dontsave lists), as JSON (UTF-8 text in uint8 datasets), and the arrays of
-the settings as datasets (arrays/0, arrays/1...). Attributes of the group:
-format, version of pyAF, number of files.
+the settings as datasets (arrays/a0, arrays/a1...). Attributes of the group:
+format, version of pyAF, number of files. The whole file is described in
+docs/file_format.md.
 
 The JSON is standard (no NaN): the values which are not JSON values are
 written as objects with a single key starting with "__":
@@ -50,7 +51,7 @@ written as objects with a single key starting with "__":
     {"__dict__": [[key, value]...]} dict whose keys are not all strings (or
                                     with keys starting with "__"); the
                                     other dicts are JSON objects
-    {"__array__": n}                numpy array (dataset arrays/n)
+    {"__array__": n}                numpy array (dataset arrays/a<n>)
     {"__ndarray__": dtype, "shape", "values"}  numpy array in the JSON
                                     (inline arrays, see Encoder)
     {"__strings__": dtype, "shape", "values"}  array of strings

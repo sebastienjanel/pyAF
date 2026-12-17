@@ -85,8 +85,6 @@ TEST_PATH = os.path.expanduser("~") + "/"
 LOAD_FILE = None
 # LOAD_FILE = "test.pyaf"
 
-# Format of the saved projects (first line of a .pyaf file): the projects of
-# the previous formats can not be opened
 # Format of the projects: 6, HDF5 file with the settings as JSON (see
 # tools.project_codec); 5, settings pickled before the HDF5 file (read only)
 PROJECT_FORMAT = "6"
