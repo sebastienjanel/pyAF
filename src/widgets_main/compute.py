@@ -1012,8 +1012,9 @@ class ComputeWidget(PYAFWidget):
         # button
         text_plant = (
             "Apparent stiffness k\u2090\u209b: slope of the force at large "
-            "indentation, approach and retraction (mean), from the point "
-            "of contact of the elasticity.\n"
+            "indentation, approach and retraction (mean). The derivative is "
+            "fitted from 500 nm before the point of contact of the "
+            "elasticity, its R\u00b2 is computed after \u03b2 only.\n"
             "In a cell (ROI drawn on a map, or single curve recorded on "
             "it): modulus E of the wall and turgor pressure P from "
             "k\u2090\u209b and the geometry of the cell\n(Yamasaki et al. "
@@ -1035,7 +1036,8 @@ class ComputeWidget(PYAFWidget):
         self.list_plant_method.setToolTip(
             "Derivative: dF/d\u03b4 fitted with k\u2090\u209b (1 - "
             "exp(-\u03b1 (\u03b4 - \u03b2))) (Yamasaki et al. 2025, Eq. "
-            "16).\n"
+            "16), from 500 nm before the point of contact of the "
+            "elasticity.\n"
             "Force range: linear fit of the force between two percentages "
             "of its maximum (Beauzamy et al. 2015: 75-100 %).")
         self.list_plant_method.fit_to_contents()
@@ -1048,7 +1050,7 @@ class ComputeWidget(PYAFWidget):
             self, "plant_smoothing", "Smoothing [% of \u03b4]", 60)
         self.IN_plant_smoothing.setToolTip(
             "Width of the Savitzky-Golay filter of the derivative, in % of "
-            "the indentation range")
+            "the fitted range (indentation and 500 nm before the contact)")
         self.IN_plant_smoothing.input.setValidator(
             misc_tools.validator("RF", bottom=0.5, top=50, decimal=1))
         self.IN_plant_force_start = PYAFInput(

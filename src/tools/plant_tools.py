@@ -200,14 +200,24 @@ def curves_on_map(map_data):
 
 
 def map_of_curve(curve_data):
-    """First loaded map on which a single curve is: (index of the file,
-    data, position (see locate)), or None."""
+    """Loaded map on which a single curve was recorded: (index of the file,
+    data, position (see locate)), or None. With several maps at the same
+    place (e.g. before and after a plasmolysis), the last one recorded
+    before the curve, else the closest one after it."""
+    best, best_rank = None, None
     for index, data in enumerate(shared.exp.list):
         if not data.is_single:
             position = locate(curve_data, data)
-            if position is not None:
-                return index, data, position
-    return None
+            if position is None:
+                continue
+            # (the dates are valid, see same_session)
+            delay = (datetime.datetime.fromisoformat(str(curve_data.date)) -
+                     datetime.datetime.fromisoformat(str(data.date))
+                     ).total_seconds()
+            rank = (delay < 0, abs(delay))
+            if best is None or rank < best_rank:
+                best, best_rank = (index, data, position), rank
+    return best
 
 
 def map_heights(data):
@@ -245,6 +255,15 @@ def structural_factor(kappa_m, kappa_g):
 WALL_SEARCH = 4.0
 WALL_RISE = 0.02
 WALL_NOISE = 4.0
+# Local depth of the groove at a wall (height at WALL_SIDE pixels on both
+# sides, minus the bottom; the tilt does not count): along the major axis, at
+# least this fraction of the shallowest groove of the minor axis (else a
+# change of slope of a long cell, minus the tilt of its centre, is a wall)
+WALL_SIDE = 2
+WALL_DEPTH = 0.2
+# Groups of missing pixels filled for the search of the walls and for the
+# height profiles: up to this number of pixels
+WALL_HOLES = 2
 
 
 def height_noise(heights):
@@ -264,17 +283,50 @@ def height_noise(heights):
 FIT_FRACTION = 0.7
 
 
+def fill_holes(heights):
+    """Heights with the small groups of missing pixels (up to WALL_HOLES,
+    not at the edge of the map) replaced by the mean of their neighbours: a
+    failed curve does not stop the search of the walls, nor the profiles."""
+    from scipy import ndimage
+    missing = ~numpy.isfinite(heights)
+    filled = heights.copy()
+    labels, _ = ndimage.label(missing, numpy.ones((3, 3)))
+    for k, (rows, columns) in enumerate(ndimage.find_objects(labels), 1):
+        i, j = numpy.nonzero(labels[rows, columns] == k)
+        i, j = i + rows.start, j + columns.start
+        if len(i) > WALL_HOLES or i.min() == 0 or j.min() == 0 or \
+                i.max() == heights.shape[0] - 1 or \
+                j.max() == heights.shape[1] - 1:
+            continue
+        for a, b in zip(i, j):
+            filled[a, b] = numpy.nanmean(
+                heights[a - 1:a + 2, b - 1:b + 2])
+    return filled
+
+
+def groove_depth(profile, index, side):
+    """Local depth of a groove: mean of the heights at side points on both
+    sides of its bottom, minus the bottom (largest value within 2 points of
+    index). nan too close to the ends of the profile."""
+    depths = [(profile[k - side] + profile[k + side]) / 2.0 - profile[k]
+              for k in range(max(index - 2, side),
+                             min(index + 3, len(profile) - side))]
+    return float(max(depths)) if depths else float("nan")
+
+
 def find_wall(heights, sizes, centre, direction, edge, tilt, search,
-              rise=WALL_RISE):
-    """Distance [µm] from the centre to the wall of the cell along a
-    direction (unit): first bottom of the height profile (minus the tilt of
-    the surface at the centre), beyond 30 % of the distance to the edge of
-    the ROI (edge) and up to search [µm], followed by a rise of rise [µm].
-    heights in µm, sizes of the pixels [µm]. None without groove (edge of
-    the map, or a cell without neighbours)."""
+              rise=WALL_RISE, min_depth=0.0):
+    """(distance [µm] from the centre to the wall, local depth of its groove
+    [µm], see groove_depth) along a direction (unit): first bottom of the
+    height profile (minus the tilt of the surface at the centre), beyond 30 %
+    of the distance to the edge of the ROI (edge) and up to search [µm],
+    followed by a rise of rise [µm] and with a local depth of at least
+    min_depth [µm]. heights in µm, sizes of the pixels [µm]. None without
+    groove (edge of the map, or a cell without neighbours)."""
     from scipy import ndimage
     size_x, size_y = sizes
     step = min(size_x, size_y) / 4.0
+    side = int(round(WALL_SIDE * max(size_x, size_y) / step))
     distances = numpy.arange(0.0, search, step)
     points = centre[None, :] + distances[:, None] * direction[None, :]
     inside = (points[:, 0] >= 0) & (points[:, 1] >= 0) & \
@@ -309,14 +361,17 @@ def find_wall(heights, sizes, centre, direction, edge, tilt, search,
         above = numpy.nonzero(profile[k:] >= profile[k] + rise)[0]
         segment = profile[k:k + above[0]] if len(above) else profile[k:]
         index = k + int(numpy.nanargmin(segment))
+        depth = groove_depth(profile, index, side)
+        if depth < min_depth:
+            continue
         # Parabola through the three points around the bottom
         if 0 < index < len(profile) - 1:
             low, mid, high = profile[index - 1:index + 2]
             curvature = low - 2 * mid + high
             if curvature > 0:
-                return float(distances[index] +
-                             step * (low - high) / (2 * curvature))
-        return float(distances[index])
+                return float(distances[index] + step * (low - high) /
+                             (2 * curvature)), depth
+        return float(distances[index]), depth
     return None
 
 
@@ -465,17 +520,30 @@ def cell_geometry(data, pixels, points=None):
     edges = [roi_edge(direction) for direction in directions]
     search = WALL_SEARCH * max(edges)
     rise = max(WALL_RISE, WALL_NOISE * height_noise(heights))
-    half_lengths, walls, found = [], [], 0
-    for axis in (0, 2):
-        lengths = []
-        for direction, edge in zip(directions[axis:axis + 2],
-                                   edges[axis:axis + 2]):
-            wall = find_wall(heights, (size_x, size_y), centre, direction,
-                             edge, tilt, search, rise)
-            found += wall is not None
-            lengths.append(edge if wall is None else wall)
-            walls.append((centre + lengths[-1] * direction).tolist())
-        half_lengths.append(sum(lengths) / 2.0)
+    searched = fill_holes(heights)
+    half_lengths, walls, found, min_depth = [0.0] * 2, [None] * 4, 0, 0.0
+    # Minor axis first: its grooves give the depth expected on the major one
+    for axis in (2, 0):
+        lengths, depths = [], []
+        for k in (axis, axis + 1):
+            # Without groove on the heights minus the tilt, the heights as
+            # they are: far from the centre, its slope can hide a groove
+            wall = None
+            for slope in (tilt, numpy.zeros(2)):
+                wall = find_wall(searched, (size_x, size_y), centre,
+                                 directions[k], edges[k], slope, search,
+                                 rise, min_depth)
+                if wall is not None:
+                    break
+            if wall is not None:
+                found += 1
+                depths.append(wall[1])
+            lengths.append(edges[k] if wall is None else wall[0])
+            walls[k] = (centre + lengths[-1] * directions[k]).tolist()
+        half_lengths[axis // 2] = sum(lengths) / 2.0
+        depths = [depth for depth in depths if depth > 0]
+        if axis == 2 and depths:
+            min_depth = WALL_DEPTH * min(depths)
 
     # Quadratic surface, in µm, on the centre of the cell (pixels of the
     # map in the ellipse), the ROI if too few pixels
@@ -535,7 +603,7 @@ def cell_geometry(data, pixels, points=None):
             "angle": float(math.degrees(math.atan2(major[1], major[0]))),
             "L_major": half_lengths[0], "L_minor": half_lengths[1],
             "walls": walls, "walls_found": found,
-            "strains_profile": profile_strains(heights, (size_x, size_y),
+            "strains_profile": profile_strains(searched, (size_x, size_y),
                                                walls),
             "fitted": int(len(x_fit)), "rms": rms * 1000.0,
             "heights": name, "points": results}
@@ -548,11 +616,19 @@ def cell_geometry(data, pixels, points=None):
 STIFFNESS_METHODS = ("Derivative (Yamasaki)", "Force range (Beauzamy)")
 
 
-def force_indentation(data, i, j):
+# The derivative is fitted from this distance before the point of contact of
+# the elasticity [m] (negative indentation): the part without contact is in
+# the fit, and beta does not depend on the point of contact, which moves with
+# the range of the Hertz fit
+BEFORE_CONTACT = 500e-9
+
+
+def force_indentation(data, i, j, method=0):
     """Indentation [m] and force [N] of the loading (approach) and of the
-    unloading (retraction) of a curve, from its point of contact
-    (elasticity computed): ((delta, force) of the loading, (delta, force)
-    of the unloading), each in the order of the indentation, or None."""
+    unloading (retraction) of a curve, from its point of contact (elasticity
+    computed), or from BEFORE_CONTACT before it for the derivative (method, see
+    STIFFNESS_METHODS): ((delta, force) of the loading, (delta, force) of the
+    unloading), each in the order of the indentation, or None."""
     from ..compute_tools.viscoelasticity.main import prepare_curve
     if not data.stiffness_calculated:
         return None
@@ -561,14 +637,15 @@ def force_indentation(data, i, j):
     if curve is None:
         return None
     delta, force, k_tm = curve
+    before = BEFORE_CONTACT if method == 0 else 0.0
     parts = []
     for part in (slice(0, k_tm + 1), slice(k_tm, None)):
         d, f = numpy.asarray(delta[part]), numpy.asarray(force[part])
-        inside = numpy.isfinite(d) & numpy.isfinite(f) & (d > 0)
+        inside = numpy.isfinite(d) & numpy.isfinite(f) & (d > -before)
         d, f = d[inside], f[inside]
         order = numpy.argsort(d, kind="stable")
         parts.append((d[order], f[order]))
-    if min(len(part[0]) for part in parts) < 10:
+    if min(numpy.count_nonzero(part[0] > 0) for part in parts) < 10:
         return None
     return parts
 
@@ -604,9 +681,10 @@ END_EXCLUDED = 0.03
 
 def stiffness_derivative(delta, force, window=0.05):
     """Apparent stiffness from the derivative of the force (Yamasaki Eq.
-    16, with k = 0 before beta: the point of contact can be found before
-    the force rises): {"k_as" [N/m], "alpha" [1/m], "beta" [m], "r2",
-    "delta", "k" (derivative), "fit" (fitted derivative)}, or None."""
+    16, with k = 0 before beta, which can be before the point of contact,
+    at a negative indentation): {"k_as" [N/m], "alpha" [1/m], "beta" [m],
+    "r2" (after beta only), "delta", "k" (derivative), "fit" (fitted
+    derivative)}, or None."""
     from scipy.optimize import curve_fit
     curve = derivative(delta, force, window=window)
     if curve is None:
@@ -625,23 +703,29 @@ def stiffness_derivative(delta, force, window=0.05):
     k0 = float(numpy.median(top)) if len(top) else float(slope.max())
     if not k0 > 0:
         return None
-    rising = numpy.nonzero(slope > 0.1 * k0)[0]
-    beta0 = float(grid[rising[0]]) if len(rising) else 0.0
+    # Start of the rise: after the last low value (noise of the baseline)
+    low = numpy.nonzero(slope[:int(len(slope) * 0.75)] <= 0.1 * k0)[0]
+    beta0 = float(grid[low[-1]]) if len(low) else float(grid[0])
     guess = [k0, 3.0 / (grid[-1] - beta0), beta0]
     try:
         params, _ = curve_fit(
             model, grid, slope, p0=guess,
-            bounds=([0.0, 0.0, 0.0], [numpy.inf, numpy.inf, grid[-1]]),
+            bounds=([0.0, 0.0, grid[0]], [numpy.inf, numpy.inf, grid[-1]]),
             maxfev=5000)
     except (RuntimeError, ValueError):
         return None
     fit = model(grid, *params)
-    residual = numpy.sum((slope - fit) ** 2)
-    total = numpy.sum((slope - slope.mean()) ** 2)
+    # R^2 after beta only: the flat part without contact would raise it
+    contact = grid > params[2]
+    r2 = float("nan")
+    if contact.sum() >= 3:
+        residual = numpy.sum((slope - fit)[contact] ** 2)
+        total = numpy.sum((slope[contact] - slope[contact].mean()) ** 2)
+        if total > 0:
+            r2 = float(1.0 - residual / total)
     return {"k_as": float(params[0]), "alpha": float(params[1]),
-            "beta": float(params[2]),
-            "r2": float(1.0 - residual / total) if total > 0 else
-            float("nan"), "delta": grid, "k": slope, "fit": fit}
+            "beta": float(params[2]), "r2": r2, "delta": grid,
+            "k": slope, "fit": fit}
 
 
 def stiffness_force_range(delta, force, start=75.0, stop=100.0):
@@ -705,7 +789,7 @@ def apparent_stiffness(data, i, j, method=0, window=0.05, start=75.0,
     or None, "k_as": mean of the two (or the one found), "curves":
     (loading, unloading) from force_indentation}, or None without point of
     contact."""
-    curves = force_indentation(data, i, j)
+    curves = force_indentation(data, i, j, method)
     if curves is None:
         return None
     results = stiffness_of_curves(curves, method, window, start, stop)

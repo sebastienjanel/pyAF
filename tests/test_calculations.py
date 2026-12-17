@@ -45,6 +45,7 @@ Usage (from the pyAF folder):
 import math
 import os
 import sys
+import types
 import unittest
 from unittest import mock
 
@@ -566,6 +567,25 @@ class PlantCells(unittest.TestCase):
         result = plant_tools.stiffness_derivative(delta, force)
         self.assertAlmostEqual(result["k_as"] / k_as, 1.0, delta=0.03)
 
+    def test_derivative_from_before_the_contact(self):
+        # Rise 60 nm before the point of contact given (as with a Hertz fit
+        # of the first 300 nm), noise on the force: k_as, alpha and beta
+        # (negative) found
+        k_as, alpha, beta = 16.0, 5e6, -60e-9
+        delta = numpy.linspace(-plant_tools.BEFORE_CONTACT, 4e-6, 4000)
+        d = numpy.maximum(delta - beta, 0)
+        force = k_as * (d - (1 - numpy.exp(-alpha * d)) / alpha) + \
+            numpy.random.default_rng(0).normal(0, 5e-9, len(delta))
+        result = plant_tools.stiffness_derivative(delta, force)
+        self.assertAlmostEqual(result["k_as"] / k_as, 1.0, delta=0.01)
+        self.assertAlmostEqual(result["beta"] * 1e9, beta * 1e9, delta=30)
+        self.assertGreater(result["r2"], 0.98)
+        # R^2 after beta only, not on the flat part without contact
+        contact = result["delta"] > result["beta"]
+        k, fit = result["k"][contact], result["fit"][contact]
+        self.assertAlmostEqual(result["r2"], 1 - numpy.sum((k - fit) ** 2) /
+                               numpy.sum((k - k.mean()) ** 2))
+
     def test_geometry_of_a_spherical_cap(self):
         # Cap of a sphere of radius 50 um, ROI of radius 15 um, pixels of
         # 1 um: curvatures 1 / R, half-lengths 15 um, f = 1
@@ -609,6 +629,59 @@ class PlantCells(unittest.TestCase):
                 self.assertAlmostEqual(geometry[name], 15.0, delta=0.5)
             centre = geometry["points"][0]
             self.assertAlmostEqual(centre["kM"] * radius, 1.0, delta=0.05)
+
+    def test_walls_of_a_long_cell(self):
+        # Cell of 120 x 24 um (pixels of 2 um) higher at one end: its slope
+        # changes 20 um after the centre (no groove, but a minimum once the
+        # tilt at the centre is removed), walls at 60 um. Also with a failed
+        # curve on the major axis
+        nx, ny = 70, 36
+        x, y = grids(nx, ny)
+        px, py = 2.0 * x + 1.0, 2.0 * y + 1.0
+        along = numpy.interp(px, [0, 10, 60, 90, 115, 130, 140],
+                             [2, 0, 7.5, 10.2, 13.5, 11, 12.5])
+        across = (numpy.mod(py, 24.0) - 12.0) ** 2 / 30.0
+        heights = (along - across) * 1000.0
+        pixels = numpy.argwhere((px > 12) & (px < 128) &
+                                (py > 26) & (py < 46))
+        for missing in (False, True):
+            if missing:
+                heights[60, 17] = numpy.nan
+                heights[36, 24] = numpy.nan
+            cell = FakeFile(heights)
+            cell.scan_size_x, cell.scan_size_y = nx * 2000.0, ny * 2000.0
+            geometry = plant_tools.cell_geometry(cell, pixels.tolist())
+            self.assertEqual(geometry["walls_found"], 4)
+            self.assertAlmostEqual(geometry["L_major"], 60.0, delta=1.0)
+            self.assertAlmostEqual(geometry["L_minor"], 12.0, delta=1.0)
+            # The missing pixels do not remove the strains of the profiles
+            self.assertTrue(numpy.isfinite(geometry["strains_profile"]).all())
+            # Ends of the major axis first
+            self.assertAlmostEqual(geometry["walls"][0][0], 130.0, delta=2.0)
+            self.assertAlmostEqual(geometry["walls"][1][0], 10.0, delta=2.0)
+
+    def test_map_of_a_curve(self):
+        # Maps at the same place (before and after a plasmolysis): the last
+        # one before the curve, else the closest one after it
+        def file(hour, single=False):
+            return types.SimpleNamespace(
+                date="2026-05-22 %02d:00:00" % hour, is_single=single,
+                microscope_name="A", frame={}, scan_size_x=1e4,
+                scan_size_y=1e4, nbr_pixels_x=10, nbr_pixels_y=10,
+                sample_position=[0.0, 0.0] if single else None,
+                sample_grid=None if single else {
+                    "xcenter": 0.0, "ycenter": 0.0, "ulength": 1e-5,
+                    "vlength": 1e-5})
+        maps = [file(10), file(12), file(14)]
+        with mock.patch.object(plant_tools.shared, "exp",
+                               types.SimpleNamespace(list=maps)):
+            for hour, expected in ((9, 0), (11, 0), (12, 1), (13, 1),
+                                   (15, 2)):
+                found = plant_tools.map_of_curve(file(hour, True))
+                self.assertEqual(found[0], expected)
+            far = file(13, True)
+            far.sample_position = [1.0, 0.0]
+            self.assertIsNone(plant_tools.map_of_curve(far))
 
     def test_strains_of_spherical_cells(self):
         # Caps of spheres (R 40 um, walls at 15 um), pixels of 1 um: the

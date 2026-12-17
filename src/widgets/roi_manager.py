@@ -578,9 +578,11 @@ class RoiManagerWidget(PYAFWidget):
             return
         roi = data.roi_list[rows[0]]
         inside = {(int(i), int(j)) for i, j in roi.values}
-        curves = [(index, position) for index, _, position
+        # (not the curves of another map at the same place)
+        curves = [(index, position) for index, curve, position
                   in plant_tools.curves_on_map(data)
-                  if (position["i"], position["j"]) in inside]
+                  if (position["i"], position["j"]) in inside and
+                  plant_tools.map_of_curve(curve)[1] is data]
         geometry = plant_tools.cell_geometry(
             data, roi.values, [[p["x"], p["y"]] for _, p in curves])
         title = "Cell geometry - ROI " + str(rows[0] + 1)
@@ -593,6 +595,18 @@ class RoiManagerWidget(PYAFWidget):
         self.cell_walls = {"file": data.unique_id, "roi": roi,
                            "pixels": inside, "walls": geometry["walls"]}
         refresh_rois()
+
+        # Wall strain used for E and P: a setting of each file, the single
+        # curves of the cell, else the curves of the map
+        used = {}
+        for index, _ in curves:
+            used.setdefault(shared.exp.list[index].plant_strain_method,
+                            []).append("File " + str(index + 1))
+        if not used:
+            used = {data.plant_strain_method: ["curves of the map"]}
+        strain_used = "; ".join(
+            plant_tools.STRAIN_METHODS[method] + " (" + ", ".join(files) + ")"
+            for method, files in sorted(used.items()))
 
         def number(value, digits=4):
             return "%.*g" % (digits, value)
@@ -641,9 +655,7 @@ class RoiManagerWidget(PYAFWidget):
             number(geometry["strains_profile"][1], 3) +
             ", Σε = " +
             number(sum(geometry["strains_profile"]), 3) + "<br>"
-            "Used for E and P: " +
-            plant_tools.STRAIN_METHODS[data.plant_strain_method] +
-            " (Compute tab)</p>"
+            "Used for E and P (Compute tab): " + strain_used + "</p>"
             "<table cellspacing='6'><tr><th></th><th>x, y [µm]</th>"
             "<th>κ<sub>major</sub> [1/mm]</th><th>κ<sub>minor</sub> [1/mm]"
             "</th><th>Radii [µm]</th><th>κ<sub>M</sub> [1/mm]</th>"

@@ -315,7 +315,7 @@ def copy_calc_options(exp, cur, targets, mode):
     if exp.compute_type == "plant" or mode == "all":
         for dt in targets:
             for name in ("method", "smoothing", "force_start",
-                         "force_stop", "wall_thickness"):
+                         "force_stop", "wall_thickness", "strain_method"):
                 setattr(dt, "plant_" + name, getattr(cur, "plant_" + name))
 
     if exp.compute_type == "breakthrough" or mode == "all":

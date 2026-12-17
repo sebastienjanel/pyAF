@@ -86,6 +86,9 @@ def check_file(data):
     if not data.stiffness_calculated:
         return "the elasticity has not been computed (point of contact " \
             "and E Hertz)"
+    if data.plant_method == 1 and \
+            data.plant_force_start >= data.plant_force_stop:
+        return "the start of the force range must be below its end"
     return None
 
 
@@ -282,7 +285,8 @@ def compute(calc_id):
                     widgets_list.widget_progressbar.update()
                     continue
                 counts["curves"] += 1
-                parts = plant_tools.force_indentation(data, i, j)
+                parts = plant_tools.force_indentation(
+                    data, i, j, current["method"])
                 if parts is None:
                     widgets_list.widget_progressbar.update()
                     continue

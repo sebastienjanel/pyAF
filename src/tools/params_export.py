@@ -304,6 +304,9 @@ def plant(data):
     if method == 0:
         values["smoothing_pct_of_indentation"] = data.used_plant_smoothing
     else:
+        values["fit_start_before_contact_nm"] = \
+            plant_tools.BEFORE_CONTACT * 1e9
+        values["r2"] = "on the indentations after beta"
         values["force_range_pct_of_max"] = [data.used_plant_force_start,
                                             data.used_plant_force_stop]
     return values
